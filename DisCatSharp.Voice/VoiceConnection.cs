@@ -966,7 +966,7 @@ public sealed class VoiceConnection : IDisposable
 	/// </summary>
 	/// <returns>A task that completes once voice transport is ready.</returns>
 	internal Task WaitForReadyAsync()
-		=> this._readyWait.Task;
+		=> this._readyWait.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
 	/// <summary>
 	///     Enqueues a raw PCM packet for outbound transmission.
@@ -2565,20 +2565,26 @@ public sealed class VoiceConnection : IDisposable
 	/// <param name="client">WebSocket client instance.</param>
 	/// <param name="e">Inbound message payload.</param>
 	/// <returns>A task representing message dispatch handling.</returns>
-	private Task VoiceWS_SocketMessage(IWebSocketClient client, SocketMessageEventArgs e)
+	private async Task VoiceWS_SocketMessage(IWebSocketClient client, SocketMessageEventArgs e)
 	{
-		if (e is SocketTextMessageEventArgs et)
+		try
 		{
-			this._voiceLogger.VoiceTrace(VoiceEvents.VoiceWsRx, "{Message}", et.Message);
-			return this.HandleDispatch(JObject.Parse(et.Message));
+			if (e is SocketTextMessageEventArgs et)
+			{
+				this._voiceLogger.VoiceTrace(VoiceEvents.VoiceWsRx, "{Message}", et.Message);
+				await this.HandleDispatch(JObject.Parse(et.Message)).ConfigureAwait(false);
+			}
+			else if (e is SocketBinaryMessageEventArgs eb)
+			{
+				this._voiceLogger.VoiceTrace(VoiceEvents.DaveHandshake, "Received binary WebSocket message ({Length} bytes)", eb.Message.Length);
+				await this.HandleBinaryDispatch(eb.Message).ConfigureAwait(false);
+			}
 		}
-		else if (e is SocketBinaryMessageEventArgs eb)
+		catch (Exception ex)
 		{
-			this._voiceLogger.VoiceTrace(VoiceEvents.DaveHandshake, "Received binary WebSocket message ({Length} bytes)", eb.Message.Length);
-			return this.HandleBinaryDispatch(eb.Message);
+			this._readyWait.TrySetException(ex);
+			throw;
 		}
-
-		return Task.CompletedTask;
 	}
 
 	/// <summary>

@@ -132,8 +132,17 @@ public sealed class VoiceExtension : BaseExtension
 
 		var vnc = new VoiceConnection(this.Client, gld, channel, this._configuration, vsrup, vstup);
 		vnc.VoiceDisconnected += this.Vnc_VoiceDisconnected;
-		await vnc.ConnectAsync().ConfigureAwait(false);
-		await vnc.WaitForReadyAsync().ConfigureAwait(false);
+		try
+		{
+			await vnc.ConnectAsync().ConfigureAwait(false);
+			await vnc.WaitForReadyAsync().ConfigureAwait(false);
+		}
+		catch
+		{
+			vnc.Dispose();
+			throw;
+		}
+
 		this._activeConnections[gld.Id] = vnc;
 		return vnc;
 	}
