@@ -1,5 +1,7 @@
 using System;
 
+using DisCatSharp.Attributes;
+
 namespace DisCatSharp.Enums;
 
 /// <summary>
@@ -50,7 +52,7 @@ public enum SystemChannelFlags : long
 	/// <summary>
 	///     Role subscription purchase messages are disabled.
 	/// </summary>
-	SuppressRoleSubbscriptionPurchaseNotification = 1L << 4,
+	SuppressRoleSubscriptionPurchaseNotification = 1L << 4,
 
 	/// <summary>
 	///     Suppress role subscription purchase sticker replies.
@@ -60,12 +62,38 @@ public enum SystemChannelFlags : long
 	/// <summary>
 	///     Suppress deadchat channel prompts.
 	/// </summary>
+	[DiscordDeprecated]
 	SuppressChannelPromptDeadchat = 1L << 7,
 
 	/// <summary>
-	///     Suppress UGC added notifications.
+	///     Suppress emoji added notifications.
 	/// </summary>
+	[DiscordDeprecated]
 	SuppressUgcAddedNotifications = 1L << 8,
+
+	/// <summary>
+	///     Suppress emoji added notifications.
+	/// </summary>
+	[DiscordDeprecated]
+	SuppressEmojiAddedNotifications = SuppressUgcAddedNotifications,
+
+	/// <summary>
+	///     Suppress gaming leaderboard notifications.
+	/// </summary>
+	[DiscordInExperiment]
+	SuppressGamingLeaderboardNotifications = 1L << 10,
+
+	/// <summary>
+	///     Suppress guild space whiteboard notifications.
+	/// </summary>
+	[DiscordInExperiment]
+	SuppressGuildSpaceWhiteboardNotifications = 1L << 11,
+
+	/// <summary>
+	///     Suppress guild space music notifications.
+	/// </summary>
+	[DiscordInExperiment]
+	SuppressGuildSpaceMusicNotifications = 1L << 12,
 
 	/// <summary>
 	///      The flags are unknown.

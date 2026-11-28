@@ -1,5 +1,6 @@
 DisCatSharp Release Notes
 
+	- Added system channel flags for suppressing gaming leaderboard, guild space whiteboard, and guild space music notifications.
 	- Added Components V2 overflow menus and menu action items, including validation, interaction payload parsing, and action-row and section-accessory support.
 	- Added audio resources to received embeds and clarified when a referenced thread-starter message can be unavailable.
 	- Unified Social SDK and lobby operations under `DiscordSocialSdkClient`.
