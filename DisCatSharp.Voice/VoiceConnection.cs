@@ -150,7 +150,7 @@ public sealed class VoiceConnection : IDisposable
 	/// <summary>
 	///     Gets or sets a value indicating whether is initialized.
 	/// </summary>
-	private bool _isInitialized;
+	private volatile bool _isInitialized;
 
 	/// <summary>
 	///     Gets or sets the keepalive task.
@@ -1869,7 +1869,7 @@ public sealed class VoiceConnection : IDisposable
 				var data = await this._udpClient.ReceiveAsync(token).ConfigureAwait(false);
 				if (data.Length is 8)
 					this.ProcessKeepalive(data);
-				else if (this._configuration.EnableIncoming)
+				else if (this._configuration.EnableIncoming && this._isInitialized)
 					await this.ProcessVoicePacket(data).ConfigureAwait(false);
 			}
 			catch (OperationCanceledException) when (token.IsCancellationRequested)
