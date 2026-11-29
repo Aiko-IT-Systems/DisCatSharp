@@ -87,10 +87,10 @@ internal class TransportMember : ObservableApiObject
 	public List<ulong> Roles { get; internal set; }
 
 	/// <summary>
-	///     Gets the joined at.
+	///     Gets when the member joined, or the minimum UTC timestamp if the payload omits it.
 	/// </summary>
 	[JsonProperty("joined_at", NullValueHandling = NullValueHandling.Ignore)]
-	public DateTime JoinedAt { get; internal set; }
+	public DateTimeOffset JoinedAt { get; internal set; }
 
 	/// <summary>
 	///     Whether this member is deafened.
@@ -105,10 +105,10 @@ internal class TransportMember : ObservableApiObject
 	public bool IsMuted { get; internal set; }
 
 	/// <summary>
-	///     Gets the premium since.
+	///     Gets when the member started boosting the guild, when provided.
 	/// </summary>
 	[JsonProperty("premium_since", NullValueHandling = NullValueHandling.Ignore)]
-	public DateTime? PremiumSince { get; internal set; }
+	public DateTimeOffset? PremiumSince { get; internal set; }
 
 	/// <summary>
 	///     Whether this member is marked as pending.
