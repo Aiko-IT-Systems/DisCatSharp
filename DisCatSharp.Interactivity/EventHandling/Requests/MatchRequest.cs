@@ -25,7 +25,7 @@ internal class MatchRequest<T> : IDisposable where T : AsyncEventArgs
 	/// <param name="timeout">Timeout time</param>
 	public MatchRequest(Func<T, bool> predicate, TimeSpan timeout)
 	{
-		this.Tcs = new();
+		this.Tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		this.Ct = new(timeout);
 		this.Predicate = predicate;
 		this.Ct.Token.Register(() => this.Tcs.TrySetResult(null));

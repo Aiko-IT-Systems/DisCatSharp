@@ -1364,7 +1364,7 @@ public sealed class VoiceConnection : IDisposable
 					this._queueCount--;
 
 					if (this._playingWait == null || this._playingWait.Task.IsCompleted)
-						this._playingWait = new();
+						this._playingWait = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
 					if (Interlocked.CompareExchange(ref this._sendDiagLogged, 1, 0) == 0)
 						this._voiceLogger.VoiceDebug(VoiceEvents.Misc, "[VoiceSend] Dequeued PCM frame pcmLen={PcmLen}", rawPacket.Bytes.Length);

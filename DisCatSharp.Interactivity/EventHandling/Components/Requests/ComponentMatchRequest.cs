@@ -39,7 +39,7 @@ internal class ComponentMatchRequest
 	/// <summary>
 	///     The completion source that represents the result of the match.
 	/// </summary>
-	public TaskCompletionSource<ComponentInteractionCreateEventArgs> Tcs { get; } = new();
+	public TaskCompletionSource<ComponentInteractionCreateEventArgs> Tcs { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
 	/// <summary>
 	///     Whether it is a match.

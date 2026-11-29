@@ -20,7 +20,7 @@ internal class InteractionPaginationRequest : IPaginationRequest
 	private readonly DiscordMessage _message;
 	private readonly List<Page> _pages = [];
 
-	private readonly TaskCompletionSource<bool> _tcs = new();
+	private readonly TaskCompletionSource<bool> _tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
 	private readonly CancellationToken _token;
 	private readonly DiscordUser _user;

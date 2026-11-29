@@ -26,7 +26,7 @@ public abstract class BaseRestRequest
 	{
 		this.Discord = client;
 		this.RateLimitBucket = bucket;
-		this.RequestTaskSource = new();
+		this.RequestTaskSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		this.CancellationTokenSource = cancellationToken.CanBeCanceled
 			? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
 			: new CancellationTokenSource();
@@ -59,7 +59,7 @@ public abstract class BaseRestRequest
 	{
 		this.OAuth2Client = client;
 		this.RateLimitBucket = bucket;
-		this.RequestTaskSource = new();
+		this.RequestTaskSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		this.CancellationTokenSource = cancellationToken.CanBeCanceled
 			? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
 			: new CancellationTokenSource();

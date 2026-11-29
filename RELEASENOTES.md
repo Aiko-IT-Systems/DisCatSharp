@@ -1,5 +1,6 @@
 DisCatSharp Release Notes
 
+	- Scheduled REST and gateway request continuations asynchronously so callers cannot resume inline on their worker loops.
 	- Fixed voice-state updates failing in some time zones when an uncached member has no join timestamp.
 	- Added system channel flags for suppressing gaming leaderboard, guild space whiteboard, and guild space music notifications.
 	- Added Components V2 overflow menus and menu action items, including validation, interaction payload parsing, and action-row and section-accessory support.
@@ -109,6 +110,7 @@ DisCatSharp.CommandsNext Release Notes
 
 DisCatSharp.Interactivity Release Notes
 
+    - Scheduled wait, collection, and pagination continuations asynchronously when events arrive or cancellation fires.
     - Fixed `ComponentCollectRequest.Collected` never being initialized, which caused `NullReferenceException` on any component collect operation.
     - Replaced non-thread-safe `Dictionary` in `ComponentPaginator` with `ConcurrentDictionary` to prevent race condition corruption during concurrent pagination.
     - Added try-catch blocks around all fire-and-forget `Task.Run` calls in `Paginator` and `Poller` to prevent silent exception swallowing.
@@ -137,11 +139,13 @@ DisCatSharp.Interactivity Release Notes
 
 DisCatSharp.Common Release Notes
 
+    - Async manual reset events now signal immediately and schedule pending waiters asynchronously.
     - No dedicated end-user feature changes.
     - Shared framework/package alignment was updated with the rest of the solution.
 
 DisCatSharp.Lavalink Release Notes
 
+    - Scheduled voice setup and queue continuations asynchronously. The next queued track starts after the previous track's post-play hook and repeat bookkeeping finish.
     - Fixed a regression affecting player updates when switching the bot's voice channel while using Lavalink.
     - Included follow-up Lavalink session/internal cleanup and removed obsolete archived Lavalink v1 sources from the maintained tree.
     - Added diagnostics-sink reporting for Lavalink REST, websocket, and connection failures with upstream-origin tagging to distinguish Lavalink server issues from library faults.
@@ -149,6 +153,7 @@ DisCatSharp.Lavalink Release Notes
 
 DisCatSharp.Voice Release Notes
 
+    - Scheduled voice setup and playback completion waiters asynchronously to keep their continuations off the gateway and audio loops.
     - Fixed voice handshake failures deadlocking on WebSocket cleanup.
     - Fixed the sole-member DAVE reset to discard the old ratchets and wait for the replacement group to establish.
     - Shipped Windows x64 Release libsodium and rebuilt Linux x64 Opus with the Ubuntu 24.04 glibc baseline. The native workflow now checks architecture and loads each library before bundling.

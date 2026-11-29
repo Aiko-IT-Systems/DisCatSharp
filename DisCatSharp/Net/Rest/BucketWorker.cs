@@ -278,8 +278,8 @@ internal sealed class BucketWorker : IDisposable
 					// Best-effort pre-execution cancellation
 					if (request.CancellationTokenSource.IsCancellationRequested)
 					{
-						request.TrySetFaulted(new OperationCanceledException("Request was cancelled before execution."));
 						Interlocked.Increment(ref this.Cancelled);
+						request.TrySetFaulted(new OperationCanceledException("Request was cancelled before execution."));
 						continue;
 					}
 
@@ -353,8 +353,8 @@ internal sealed class BucketWorker : IDisposable
 			// Best-effort cancellation between retries
 			if (request.CancellationTokenSource.IsCancellationRequested)
 			{
-				request.TrySetFaulted(new OperationCanceledException("Request was cancelled during processing."));
 				Interlocked.Increment(ref this.Cancelled);
+				request.TrySetFaulted(new OperationCanceledException("Request was cancelled during processing."));
 				return;
 			}
 
@@ -455,20 +455,21 @@ internal sealed class BucketWorker : IDisposable
 					continue; // Retry
 				}
 
-				// 5. Complete or fault the request + circuit breaker tracking
+				// Publish the circuit state and counters before letting the caller continue.
 				if (result.Error is not null)
 				{
 					this._client.ReportDiagnostics(request, result.Response, result.Error);
-					request.SetFaulted(result.Error);
 					this.RecordFailure();
+					Interlocked.Increment(ref this.Processed);
+					request.SetFaulted(result.Error);
 				}
 				else
 				{
-					request.SetCompleted(result.Response);
 					this.RecordSuccess();
+					Interlocked.Increment(ref this.Processed);
+					request.SetCompleted(result.Response);
 				}
 
-				Interlocked.Increment(ref this.Processed);
 				return;
 			}
 			catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -478,8 +479,8 @@ internal sealed class BucketWorker : IDisposable
 			}
 			catch (OperationCanceledException) when (request.CancellationTokenSource.IsCancellationRequested)
 			{
-				request.TrySetFaulted(new OperationCanceledException("Request was cancelled during processing."));
 				Interlocked.Increment(ref this.Cancelled);
+				request.TrySetFaulted(new OperationCanceledException("Request was cancelled during processing."));
 				return;
 			}
 			catch (Exception ex)

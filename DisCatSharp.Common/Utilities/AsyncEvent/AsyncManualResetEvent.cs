@@ -12,7 +12,7 @@ internal class AsyncManualResetEvent
 	/// <summary>
 	///     The task completion source.
 	/// </summary>
-	private TaskCompletionSource<bool> _tsc;
+	private volatile TaskCompletionSource<bool> _tsc;
 
 	/// <summary>
 	///     Initializes a new instance of the <see cref="AsyncManualResetEvent" /> class.
@@ -27,7 +27,7 @@ internal class AsyncManualResetEvent
 	/// <param name="initialState">If true, initial state.</param>
 	public AsyncManualResetEvent(bool initialState)
 	{
-		this._tsc = new();
+		this._tsc = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
 		if (initialState) this._tsc.TrySetResult(true);
 	}
@@ -55,9 +55,14 @@ internal class AsyncManualResetEvent
 	}
 
 	/// <summary>
-	///     Sets the async task.
+	///     Signals the event and schedules its pending waiters.
 	/// </summary>
-	public Task SetAsync() => Task.Run(() => this._tsc.TrySetResult(true));
+	/// <returns>A completed task once the event is signaled.</returns>
+	public Task SetAsync()
+	{
+		this._tsc.TrySetResult(true);
+		return Task.CompletedTask;
+	}
 
 	/// <summary>
 	///     Resets the async waiter.
@@ -68,7 +73,7 @@ internal class AsyncManualResetEvent
 		{
 			var tsc = this._tsc;
 
-			if (!tsc.Task.IsCompleted || Interlocked.CompareExchange(ref this._tsc, new(), tsc) == tsc)
+			if (!tsc.Task.IsCompleted || Interlocked.CompareExchange(ref this._tsc, new(TaskCreationOptions.RunContinuationsAsynchronously), tsc) == tsc)
 				return;
 		}
 	}

@@ -194,7 +194,7 @@ public class ReactionCollectRequest : IDisposable
 		this.Message = msg;
 		this.Collected = [];
 		this.Timeout = timeout;
-		this.Tcs = new();
+		this.Tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		this.Ct = new(this.Timeout);
 		this.Ct.Token.Register(() => this.Tcs.TrySetResult(null));
 	}
