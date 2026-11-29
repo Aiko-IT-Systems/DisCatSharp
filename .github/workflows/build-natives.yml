@@ -237,7 +237,7 @@ jobs:
               run: |
                   RID_DIR="DisCatSharp.Voice.Natives/runtimes/${{ matrix.rid }}/native"
                   for lib in "$RID_DIR"/*.dylib; do
-                    lipo -verify_arch "${{ matrix.expected_arch }}" "$lib"
+                    lipo "$lib" -verify_arch "${{ matrix.expected_arch }}"
                     otool -L "$lib"
                     vtool -show-build "$lib"
                   done
