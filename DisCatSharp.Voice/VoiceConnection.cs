@@ -418,7 +418,8 @@ public sealed class VoiceConnection : IDisposable
 			Port = epp
 		};
 
-		this._readyWait = new();
+		// A failed handshake disposes the WebSocket, which waits for its receive loop to exit.
+		this._readyWait = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
 		this._playingWait = null;
 		this._transmitChannel = Channel.CreateBounded<RawVoicePacket>(new BoundedChannelOptions(this._configuration.PacketQueueSize));

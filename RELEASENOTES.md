@@ -149,6 +149,9 @@ DisCatSharp.Lavalink Release Notes
 
 DisCatSharp.Voice Release Notes
 
+    - Fixed voice handshake failures deadlocking on WebSocket cleanup.
+    - Fixed the sole-member DAVE reset to discard the old ratchets and wait for the replacement group to establish.
+    - Shipped Windows x64 Release libsodium and rebuilt Linux x64 Opus with the Ubuntu 24.04 glibc baseline. The native workflow now checks architecture and loads each library before bundling.
     - Updated the managed voice bindings to libdave 1.3.0 and tracked the native MLS roster across joins, leaves, and voice resume. Update DisCatSharp.Voice and DisCatSharp.Voice.Natives together.
     - Made UDP discovery cancellable and validate replies before selecting the voice protocol. The default UDP transport accepts datagrams from the configured voice endpoint.
     - Fixed inbound RTP parsing for marker bits, contributing sources, header extensions, and padding. RTCP and non-Opus RTP are ignored.

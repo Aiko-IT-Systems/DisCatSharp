@@ -51,6 +51,12 @@ internal sealed class DaveSession : IDisposable
 	private readonly HashSet<ulong> _recognizedUserIds = [];
 	private readonly DaveTransitionTracker _transitionTracker = new();
 	private ushort _latestPreparedProtocolVersion;
+
+	/// <summary>
+	///     The protocol version of a pending epoch-1 reset in an established session.
+	///     OP 21 with transition ID zero executes it before the replacement group is established.
+	/// </summary>
+	private ushort? _pendingEpochResetVersion;
 	private bool _disposed;
 
 	/// <summary>
@@ -137,6 +143,19 @@ internal sealed class DaveSession : IDisposable
 	public DaveTransitionResult HandlePrepareTransition(DavePrepareTransitionPayload payload)
 	{
 		this._logger.VoiceDebug("[DAVE] PrepareTransition: id={TransitionId} version={Version}", payload.TransitionId, payload.ProtocolVersion);
+		if (payload.TransitionId == 0
+		    && payload.ProtocolVersion > 0
+		    && this._pendingEpochResetVersion == payload.ProtocolVersion
+		    && !this._mlsProvider.IsGroupReady)
+		{
+			this._pendingEpochResetVersion = null;
+			this.ClearDecryptors();
+			this._encryptor.TransitionTo(null, passthrough: false);
+			this.ProtocolVersion = payload.ProtocolVersion;
+			this.TransitionTo(DaveSessionState.Pending, nameof(HandlePrepareTransition), "executed sole-member epoch reset");
+			return DaveTransitionResult.None(payload.TransitionId);
+		}
+
 		return this.PrepareTransition(payload.TransitionId, payload.ProtocolVersion, nameof(HandlePrepareTransition));
 	}
 
@@ -164,9 +183,12 @@ internal sealed class DaveSession : IDisposable
 		this._latestPreparedProtocolVersion = payload.ProtocolVersion;
 		this._logger.VoiceDebug("[DAVE] PrepareEpoch: epoch={Epoch} version={Version}", payload.Epoch, payload.ProtocolVersion);
 
-		return payload.Epoch == 1
-			? this.PrepareKeyPackage(payload.ProtocolVersion)
-			: [];
+		if (payload.Epoch != 1)
+			return [];
+
+		this._pendingEpochResetVersion = this.IsActive ? payload.ProtocolVersion : null;
+		this._transitionTracker.Clear();
+		return this.PrepareKeyPackage(payload.ProtocolVersion);
 	}
 
 	/// <summary>
@@ -208,6 +230,7 @@ internal sealed class DaveSession : IDisposable
 	/// <returns>The replacement OP 26 key-package payload.</returns>
 	public byte[] RecoverFromInvalidTransition(ushort transitionId)
 	{
+		this._pendingEpochResetVersion = null;
 		this._logger.LogWarning("[DAVE] Recovering from invalid commit or Welcome (transitionId={TransitionId})", transitionId);
 		this._mlsProvider.Reset();
 		this._transitionTracker.Clear();
@@ -456,6 +479,7 @@ internal sealed class DaveSession : IDisposable
 	/// <returns>The voice-gateway action produced by preparation.</returns>
 	private DaveTransitionResult PrepareTransition(ushort transitionId, ushort targetVersion, string handler)
 	{
+		this._pendingEpochResetVersion = null;
 		this._latestPreparedProtocolVersion = targetVersion;
 		foreach (var userId in this._recognizedUserIds)
 			this.PrepareReceiver(userId, targetVersion);
@@ -569,6 +593,7 @@ internal sealed class DaveSession : IDisposable
 	/// </summary>
 	private void ResetAllState()
 	{
+		this._pendingEpochResetVersion = null;
 		this._mlsProvider.Reset();
 		this._transitionTracker.Clear();
 		this.ClearDecryptors();

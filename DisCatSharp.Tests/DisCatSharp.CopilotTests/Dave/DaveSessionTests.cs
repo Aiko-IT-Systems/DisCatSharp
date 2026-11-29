@@ -230,6 +230,46 @@ public sealed class DaveSessionTests
 	}
 
 	/// <summary>
+	///     Exercises OP 24 epoch 1 followed by OP 21 transition 0, then a new group establishment.
+	/// </summary>
+	[Fact]
+	public void SoleMemberReset_ClearsMediaAndKeepsReplacementGroupUntilCommit()
+	{
+		using var harness = new SessionHarness(protocolVersion: 1);
+		harness.ActivateInitialEpoch();
+		var oldDecryptor = Assert.Single(harness.Decryptors);
+
+		var previous = harness.Session.HandlePrepareTransition(new() { TransitionId = 42, ProtocolVersion = 1 });
+		Assert.Equal(DaveTransitionAction.Ready, previous.Action);
+		var keyPackage = harness.Session.HandlePrepareEpoch(new() { Epoch = 1, ProtocolVersion = 1 });
+		Assert.Equal(new byte[] { 0x26 }, keyPackage);
+		Assert.True(harness.Session.IsActive);
+		Assert.False(harness.Provider.IsGroupReady);
+
+		var reset = harness.Session.HandlePrepareTransition(new() { TransitionId = 0, ProtocolVersion = 1 });
+
+		Assert.Equal(DaveTransitionAction.None, reset.Action);
+		Assert.Equal((ushort)0, reset.TransitionId);
+		Assert.Equal(DaveSessionState.Pending, harness.Session.State);
+		Assert.Equal(1, harness.Session.ProtocolVersion);
+		Assert.False(harness.Session.IsActive);
+		Assert.False(harness.Session.IsMediaReady);
+		Assert.Equal((false, false), harness.Encryptor.Transitions[^1]);
+		Assert.True(oldDecryptor.IsDisposed);
+		Assert.True(harness.Provider.IsSessionInitialized);
+		Assert.False(harness.Provider.IsGroupReady);
+		Assert.Equal(0, harness.Provider.ResetCount);
+		Assert.False(harness.Session.HandleExecuteTransition(new() { TransitionId = 42 }));
+
+		var replacement = harness.Session.HandleAnnounceCommit([0x29], transitionId: 0);
+
+		Assert.Equal(DaveTransitionAction.None, replacement.Action);
+		Assert.Equal(DaveSessionState.Active, harness.Session.State);
+		Assert.True(harness.Session.IsMediaReady);
+		Assert.Equal(2, harness.Decryptors.Count);
+	}
+
+	/// <summary>
 	///     Verifies commit and Welcome failures retain their authoritative transition IDs for OP31 recovery.
 	/// </summary>
 	[Fact]
@@ -555,7 +595,13 @@ public sealed class DaveSessionTests
 		public void TransitionTo(DaveRatchetInstaller? installer, bool passthrough)
 			=> this.Transitions.Add((passthrough, installer.HasValue));
 
+		/// <summary>
+		///     Gets whether the session disposed this transform.
+		/// </summary>
+		public bool IsDisposed { get; private set; }
+
 		/// <inheritdoc/>
-		public void Dispose() { }
+		public void Dispose()
+			=> this.IsDisposed = true;
 	}
 }

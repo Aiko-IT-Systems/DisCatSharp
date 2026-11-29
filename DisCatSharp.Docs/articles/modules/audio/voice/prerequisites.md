@@ -36,9 +36,11 @@ var client = new DiscordClient(new DiscordConfiguration
 
 ### Windows
 
-Using NuGet packages is usually enough. Runtime natives are shipped in `DisCatSharp.Voice.Natives`.
+The Windows x64 package includes Release native binaries. Install the [Microsoft Visual C++ x64 Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist) if the system is missing the release C++ runtime.
 
 ### macOS
+
+The bundled libdave targets macOS 15 or later on Intel and macOS 26 or later on Apple Silicon.
 
 If you run outside packaged natives, install dependencies with Homebrew:
 
@@ -47,6 +49,8 @@ brew install opus libsodium
 ```
 
 ### Linux (Debian/Ubuntu)
+
+The Linux x64 and ARM64 jobs build and test on Ubuntu 24.04 with glibc 2.39. The bundled libdave requires at least glibc 2.38.
 
 If you run outside packaged natives:
 
