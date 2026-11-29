@@ -148,6 +148,10 @@ DisCatSharp.Lavalink Release Notes
 
 DisCatSharp.Voice Release Notes
 
+    - Updated the managed voice bindings to libdave 1.3.0 and tracked the native MLS roster across joins, leaves, and voice resume. Update DisCatSharp.Voice and DisCatSharp.Voice.Natives together.
+    - Made UDP discovery cancellable and validate replies before selecting the voice protocol. The default UDP transport accepts datagrams from the configured voice endpoint.
+    - Fixed inbound RTP parsing for marker bits, contributing sources, header extensions, and padding. RTCP and non-Opus RTP are ignored.
+
 	- Added voice gateway backend-version requests, server Media Sink Wants notifications, and raw client-reported Clips flags for future media support. Client flags are untrusted and are not recording consent.
 	- Added managed Voice Gateway Media Sink Wants (OP 15) policies for receiving all, none, only selected users, or all except selected users. Added typed raw SSRC wants for advanced media clients; both modes survive voice reconnects.
     - Fixed the complete DAVE transition lifecycle: OP21, OP29, and OP30 now prepare receiver transforms and preserve their authoritative transition IDs; nonzero transitions send OP23 before OP22, while transition ID `0` executes immediately without OP23.

@@ -42,6 +42,12 @@ internal interface IMlsProvider
 	void SetExternalSender(byte[] externalSenderBytes);
 
 	/// <summary>
+	///     Updates the native MLS roster using voice gateway membership.
+	/// </summary>
+	/// <param name="userIds">Recognized participants for the current voice session.</param>
+	void SetRecognizedUsers(IReadOnlySet<ulong> userIds);
+
+	/// <summary>
 	///     Returns the serialised MLS key package to send to the server during group join.
 	/// </summary>
 	byte[] GetKeyPackage();
@@ -50,9 +56,8 @@ internal interface IMlsProvider
 	///     Processes a set of MLS proposals received from the server (binary OP 27) and generates a commit.
 	/// </summary>
 	/// <param name="proposalsBytes">The raw proposals payload.</param>
-	/// <param name="recognizedUserIds">The set of user IDs currently recognised by the server (from OP 11).</param>
 	/// <returns>A <see cref="MlsCommitResult"/> containing the commit and optional welcome bytes.</returns>
-	MlsCommitResult ProcessProposals(byte[] proposalsBytes, IReadOnlySet<ulong> recognizedUserIds);
+	MlsCommitResult ProcessProposals(byte[] proposalsBytes);
 
 	/// <summary>
 	///     Applies an MLS commit received from the server (binary OP 29).
@@ -64,10 +69,8 @@ internal interface IMlsProvider
 	///     Processes an MLS welcome message, joining the group as a new member (binary OP 30).
 	/// </summary>
 	/// <param name="welcomeBytes">The serialised MLS welcome message.</param>
-	/// <param name="ratchetKey">The ratchet key to bootstrap media encryption after joining.</param>
-	/// <param name="recognizedUserIds">The set of user IDs currently recognised by the server (from OP 11).</param>
 	/// <returns><see langword="true"/> when the Welcome was accepted and the group is ready.</returns>
-	bool ProcessWelcome(byte[] welcomeBytes, byte[] ratchetKey, IReadOnlySet<ulong> recognizedUserIds);
+	bool ProcessWelcome(byte[] welcomeBytes);
 
 	/// <summary>
 	///     Returns the current epoch ratchet installer for one media sender.

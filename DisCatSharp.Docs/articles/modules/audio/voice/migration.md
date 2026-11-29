@@ -160,7 +160,7 @@ if (!connection.IsDaveActive)
 
 ### libdave Native Dependency
 
-`DisCatSharp.Voice.Natives` now ships `libdave` in addition to Opus and libsodium. Keep the managed and native package versions aligned. If libdave is missing, the transport may initialize but the connection cannot participate correctly in a DAVE-required media session.
+`DisCatSharp.Voice.Natives` now ships `libdave` in addition to Opus and libsodium. Keep the managed and native package versions aligned. The libdave 1.3.0 upgrade changes the native MLS function signatures. Update both packages together. A connection fails during the handshake if Discord negotiates DAVE and the native library is missing or incompatible.
 
 ### Improved Safety
 

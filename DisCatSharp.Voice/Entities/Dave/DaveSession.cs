@@ -115,34 +115,18 @@ internal sealed class DaveSession : IDisposable
 	// -------------------------------------------------------------------------
 
 	/// <summary>
-	///     Handles OP 11 <c>clients_connect</c>.
-	///     Updates the recognised user set and disposes decryptors for departed users.
+	///     Adds newly recognized participants from an OP 11 membership notification.
 	/// </summary>
+	/// <param name="payload">Users who connected to the current voice session.</param>
 	public void HandleClientsConnect(VoiceClientsConnectPayload payload)
 	{
-		var incoming = new HashSet<ulong>(payload.UserIds);
-		var added = new List<ulong>();
-
-		foreach (var userId in this._recognizedUserIds)
+		foreach (var id in payload.UserIds)
 		{
-			if (!incoming.Contains(userId))
-				this.DisposeDecryptor(userId);
+			if (this._recognizedUserIds.Add(id))
+				this.PrepareReceiver(id, this._latestPreparedProtocolVersion);
 		}
 
-		foreach (var userId in incoming)
-		{
-			if (!this._recognizedUserIds.Contains(userId))
-				added.Add(userId);
-		}
-
-		this._recognizedUserIds.Clear();
-		foreach (var id in incoming)
-			this._recognizedUserIds.Add(id);
-
-		foreach (var userId in added)
-			this.PrepareReceiver(userId, this._latestPreparedProtocolVersion);
-
-		this._logger.VoiceDebug("[DAVE] ClientsConnect: recognized {Count} user(s)", this._recognizedUserIds.Count);
+		this._mlsProvider.SetRecognizedUsers(this._recognizedUserIds);
 	}
 
 	/// <summary>
@@ -206,6 +190,7 @@ internal sealed class DaveSession : IDisposable
 		var targetProtocolVersion = checked((ushort)(protocolVersion ?? this._latestPreparedProtocolVersion));
 		this._latestPreparedProtocolVersion = targetProtocolVersion;
 		this._mlsProvider.InitGroup(this._selfUserId, targetProtocolVersion, []);
+		this._mlsProvider.SetRecognizedUsers(this._recognizedUserIds);
 		var keyPackage = this._mlsProvider.GetKeyPackage();
 		this._logger.VoiceDebug("[DAVE] PrepareKeyPackage: {Len} bytes, protocolVersion={Version}", keyPackage.Length, targetProtocolVersion);
 		this.TransitionTo(DaveSessionState.AwaitingResponse, nameof(PrepareKeyPackage), "key package prepared");
@@ -251,6 +236,7 @@ internal sealed class DaveSession : IDisposable
 		if (!this._mlsProvider.IsSessionInitialized)
 		{
 			this._mlsProvider.InitGroup(this._selfUserId, this._latestPreparedProtocolVersion, []);
+			this._mlsProvider.SetRecognizedUsers(this._recognizedUserIds);
 			lazyInitialized = true;
 			this._logger.VoiceDebug("[DAVE] HandleExternalSender: lazily initialized MLS session for OP25");
 		}
@@ -278,10 +264,8 @@ internal sealed class DaveSession : IDisposable
 	/// </returns>
 	public MlsCommitResult? HandleProposals(byte[] proposalsBytes)
 	{
-		// Always include self so libdave accepts the bot's own add-proposal.
-		// Mirrors libdave-jvm's recognizedUserIdArray() which unconditionally appends selfUserIdString.
-		var allRecognized = new HashSet<ulong>(this._recognizedUserIds) { this._selfUserId };
-		var result = this._mlsProvider.ProcessProposals(proposalsBytes, allRecognized);
+		// libdave recognizes the local user implicitly.
+		var result = this._mlsProvider.ProcessProposals(proposalsBytes);
 		this._logger.VoiceDebug("[DAVE] HandleProposals: commitBytes={CommitLen} welcomeBytes={WelcomeLen}",
 			result.CommitBytes?.Length ?? 0, result.WelcomeBytes?.Length ?? 0);
 
@@ -348,9 +332,7 @@ internal sealed class DaveSession : IDisposable
 	/// <returns>The action and transition ID the caller must use for OP 23 or OP 31.</returns>
 	public DaveTransitionResult HandleWelcome(byte[] welcomeBytes, ushort transitionId)
 	{
-		// Include self so libdave can match our leaf node when processing the welcome.
-		var allRecognized = new HashSet<ulong>(this._recognizedUserIds) { this._selfUserId };
-		if (!this._mlsProvider.ProcessWelcome(welcomeBytes, [], allRecognized))
+		if (!this._mlsProvider.ProcessWelcome(welcomeBytes))
 		{
 			this._logger.LogWarning("[DAVE] Welcome: processing failed (transitionId={TransitionId})", transitionId);
 			return DaveTransitionResult.RecoverInvalid(transitionId);
@@ -412,39 +394,13 @@ internal sealed class DaveSession : IDisposable
 	}
 
 	/// <summary>
-	///     Pre-seeds the recognised user set from guild voice states collected before the first OP 11 arrives.
-	///     Unlike <see cref="HandleClientsConnect"/>, this method <em>adds</em> to the existing set without
-	///     clearing it, so it is safe to call before any OP 11 has been processed.
-	/// </summary>
-	/// <remarks>
-	///     Called from the OP 4 handler to eliminate the race where OP 27 arrives before OP 11,
-	///     causing ADD proposals for already-present users to be rejected as unrecognised.
-	///     OP 11 (when it arrives) replaces the set authoritatively via <see cref="HandleClientsConnect"/>.
-	/// </remarks>
-	/// <param name="userIds">User IDs of channel members known from guild voice-state cache.</param>
-	public void PreSeedRecognizedUsers(IEnumerable<ulong> userIds)
-	{
-		var addedUserIds = new List<ulong>();
-		foreach (var id in userIds)
-		{
-			if (this._recognizedUserIds.Add(id))
-				addedUserIds.Add(id);
-		}
-
-		foreach (var userId in addedUserIds)
-			this.PrepareReceiver(userId, this._latestPreparedProtocolVersion);
-
-		if (addedUserIds.Count > 0)
-			this._logger.VoiceDebug("[DAVE] PreSeedRecognizedUsers: added {Count} user(s) from guild voice states", addedUserIds.Count);
-	}
-
-	/// <summary>
 	///     Removes a user's decryptor and recognised-user entry.
 	/// </summary>
 	public void RemoveUser(ulong userId)
 	{
 		this.DisposeDecryptor(userId);
-		this._recognizedUserIds.Remove(userId);
+		if (this._recognizedUserIds.Remove(userId))
+			this._mlsProvider.SetRecognizedUsers(this._recognizedUserIds);
 	}
 
 	/// <summary>

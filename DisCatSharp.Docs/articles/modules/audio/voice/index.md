@@ -17,13 +17,12 @@ It supports:
 
 ## Install
 
-Install `DisCatSharp.Voice` from NuGet.
+Install matching versions of `DisCatSharp.Voice` and `DisCatSharp.Voice.Natives` from NuGet.
 
 ```xml
 <PackageReference Include="DisCatSharp.Voice" Version="10.7.1" />
+<PackageReference Include="DisCatSharp.Voice.Natives" Version="10.7.1" />
 ```
-
-`DisCatSharp.Voice.Natives` is pulled automatically as a dependency for normal NuGet installs.
 
 ## Quick Start
 

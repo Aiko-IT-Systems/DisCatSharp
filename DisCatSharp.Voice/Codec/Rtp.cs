@@ -22,14 +22,9 @@ internal class Rtp : IDisposable
 	private const byte RTP_NO_EXTENSION = 0x80;
 
 	/// <summary>
-	///     The rtp extension.
+	///     The RTP payload type used for Discord Opus audio.
 	/// </summary>
-	private const byte RTP_EXTENSION = 0x90;
-
-	/// <summary>
-	///     The rtp version.
-	/// </summary>
-	private const byte RTP_VERSION = 0x78;
+	private const byte OPUS_PAYLOAD_TYPE = 0x78;
 
 	/// <summary>
 	///     Initializes a new instance of the <see cref="Rtp" /> class.
@@ -56,7 +51,7 @@ internal class Rtp : IDisposable
 			throw new ArgumentException("Header buffer is too short.", nameof(target));
 
 		target[0] = RTP_NO_EXTENSION;
-		target[1] = RTP_VERSION;
+		target[1] = OPUS_PAYLOAD_TYPE;
 
 		// Write data big endian
 		BinaryPrimitives.WriteUInt16BigEndian(target[2..], sequence); // header + magic
@@ -70,7 +65,7 @@ internal class Rtp : IDisposable
 	/// <param name="source">The source.</param>
 	/// <returns><see langword="true"/> when a valid RTP header is present.</returns>
 	public bool IsRtpHeader(ReadOnlySpan<byte> source)
-		=> source.Length >= HEADER_SIZE && (source[0] is RTP_NO_EXTENSION || source[0] is RTP_EXTENSION) && source[1] is RTP_VERSION;
+		=> source.Length >= HEADER_SIZE && (source[0] & 0xC0) == 0x80 && (source[1] & 0x7F) == OPUS_PAYLOAD_TYPE;
 
 	/// <summary>
 	///     Decodes the header.
@@ -85,15 +80,71 @@ internal class Rtp : IDisposable
 		if (source.Length < HEADER_SIZE)
 			throw new ArgumentException("Header buffer is too short.", nameof(source));
 
-		if ((source[0] is not RTP_NO_EXTENSION && source[0] is not RTP_EXTENSION) || source[1] is not RTP_VERSION)
+		if (!this.IsRtpHeader(source))
 			throw new ArgumentException("Invalid RTP header.", nameof(source));
 
-		hasExtension = source[0] is RTP_EXTENSION;
+		hasExtension = (source[0] & 0x10) != 0;
 
 		// Read data big endian
 		sequence = BinaryPrimitives.ReadUInt16BigEndian(source[2..]);
 		timestamp = BinaryPrimitives.ReadUInt32BigEndian(source[4..]);
 		ssrc = BinaryPrimitives.ReadUInt32BigEndian(source[8..]);
+	}
+
+	/// <summary>
+	///     Recognizes version 2 RTCP or RTP with a non-Opus payload type.
+	/// </summary>
+	/// <param name="source">The UDP datagram.</param>
+	/// <returns>Whether the datagram can be ignored by the audio receiver.</returns>
+	public static bool IsOtherMedia(ReadOnlySpan<byte> source)
+		=> source.Length >= 2 && (source[0] & 0xC0) == 0x80
+		   && (source[1] is >= 200 and <= 206 || (source[1] & 0x7F) != OPUS_PAYLOAD_TYPE);
+
+	/// <summary>
+	///     Finds the clear AEAD header and encrypted extension body length.
+	/// </summary>
+	/// <param name="packet">The incoming Opus RTP packet.</param>
+	/// <param name="headerLength">The authenticated clear prefix, including CSRCs and the extension preamble.</param>
+	/// <param name="extensionLength">The declared encrypted extension length in bytes.</param>
+	/// <returns>Whether the packet has room for its clear header, ciphertext, authentication tag, and nonce.</returns>
+	public static bool TryGetAeadLayout(ReadOnlySpan<byte> packet, out int headerLength, out int extensionLength)
+	{
+		headerLength = 0;
+		extensionLength = 0;
+		if (packet.Length < HEADER_SIZE)
+			return false;
+
+		var csrcEnd = HEADER_SIZE + (packet[0] & 0x0F) * 4;
+		var hasExtension = (packet[0] & 0x10) != 0;
+		headerLength = csrcEnd + (hasExtension ? 4 : 0);
+
+		if (packet.Length <= headerLength + Sodium.AES_GCM_TAG_SIZE + Sodium.AEAD_NONCE_SUFFIX_SIZE)
+			return false;
+
+		if (hasExtension)
+			extensionLength = BinaryPrimitives.ReadUInt16BigEndian(packet[(csrcEnd + 2)..]) * 4;
+
+		return true;
+	}
+
+	/// <summary>
+	///     Removes RTP extension bytes and padding from authenticated media.
+	/// </summary>
+	/// <param name="payload">The decrypted bytes, replaced by the remaining media on success.</param>
+	/// <param name="extensionLength">The byte count to remove from the front of the payload.</param>
+	/// <param name="padded">Whether the last byte gives the number of padding bytes to remove.</param>
+	/// <returns>Whether at least one media byte remains after removing valid framing.</returns>
+	public static bool TryStripPayloadFraming(ref Span<byte> payload, int extensionLength, bool padded)
+	{
+		if (extensionLength >= payload.Length)
+			return false;
+
+		var paddingLength = padded ? payload[^1] : 0;
+		if ((padded && paddingLength == 0) || paddingLength >= payload.Length - extensionLength)
+			return false;
+
+		payload = payload.Slice(extensionLength, payload.Length - extensionLength - paddingLength);
+		return true;
 	}
 
 	/// <summary>
