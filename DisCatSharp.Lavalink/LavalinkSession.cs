@@ -450,8 +450,8 @@ public sealed class LavalinkSession
 		if (this.IsBridgeMode)
 			return await this.ConnectBridgeAsync(channel, deafened, muted, cancellationToken).ConfigureAwait(false);
 
-		var vstut = new TaskCompletionSource<VoiceStateUpdateEventArgs>();
-		var vsrut = new TaskCompletionSource<VoiceServerUpdateEventArgs>();
+		var vstut = new TaskCompletionSource<VoiceStateUpdateEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+		var vsrut = new TaskCompletionSource<VoiceServerUpdateEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
 		this._voiceStateUpdates[channel.Guild.Id] = vstut;
 		this._voiceServerUpdates[channel.Guild.Id] = vsrut;
 

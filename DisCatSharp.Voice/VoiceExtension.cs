@@ -97,8 +97,8 @@ public sealed class VoiceExtension : BaseExtension
 		if (this._activeConnections.ContainsKey(gld.Id))
 			throw new InvalidOperationException("This guild already has a voice connection");
 
-		var vstut = new TaskCompletionSource<VoiceStateUpdateEventArgs>();
-		var vsrut = new TaskCompletionSource<VoiceServerUpdateEventArgs>();
+		var vstut = new TaskCompletionSource<VoiceStateUpdateEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+		var vsrut = new TaskCompletionSource<VoiceServerUpdateEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
 		this._voiceStateUpdates[gld.Id] = vstut;
 		this._voiceServerUpdates[gld.Id] = vsrut;
 

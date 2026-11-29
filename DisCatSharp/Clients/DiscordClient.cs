@@ -621,7 +621,7 @@ public sealed partial class DiscordClient : BaseDiscordClient
 	{
 		var targetGuildIds = guildIds.ToList();
 		var results = new ConcurrentDictionary<ulong, IReadOnlyList<DiscordSoundboardSound>>();
-		var tcs = new TaskCompletionSource<IReadOnlyDictionary<ulong, IReadOnlyList<DiscordSoundboardSound>>>();
+		var tcs = new TaskCompletionSource<IReadOnlyDictionary<ulong, IReadOnlyList<DiscordSoundboardSound>>>(TaskCreationOptions.RunContinuationsAsynchronously);
 
 		Task Handler(DiscordClient _, SoundboardSoundsEventArgs e)
 		{
@@ -678,7 +678,7 @@ public sealed partial class DiscordClient : BaseDiscordClient
 	/// <returns>The requested <see cref="DiscordChannelInfo" />'s.</returns>
 	public async Task<IReadOnlyList<DiscordChannelInfo>> RequestAndWaitForChannelInfoAsync(ulong guildId, bool includeStatus = true, bool includeVoiceStartTime = true)
 	{
-		var tcs = new TaskCompletionSource<IReadOnlyList<DiscordChannelInfo>>();
+		var tcs = new TaskCompletionSource<IReadOnlyList<DiscordChannelInfo>>(TaskCreationOptions.RunContinuationsAsynchronously);
 
 		Task Handler(DiscordClient _, ChannelInfoEventArgs e)
 		{

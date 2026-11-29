@@ -45,6 +45,24 @@ public class BucketWorkerTests
 		Assert.Equal(3, config.MaxRetries);
 	}
 
+	/// <summary>
+	///     Verifies that completing either type of REST request schedules its waiters independently of the bucket worker.
+	/// </summary>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void BaseRestRequest_SchedulesContinuationsAsynchronously(bool oauth)
+	{
+		var bucket = new RateLimitBucket("test_hash", "", "", "");
+		var url = new Uri("https://discord.com/api/v10/test");
+		BaseRestRequest request = oauth
+			? new RestFormRequest(null!, bucket, url, RestRequestMethod.POST, "/test", [])
+			: new RestRequest(null!, bucket, url, RestRequestMethod.GET, "/test");
+		using var cancellation = request.CancellationTokenSource;
+
+		Assert.True(request.WaitForCompletionAsync().CreationOptions.HasFlag(TaskCreationOptions.RunContinuationsAsynchronously));
+	}
+
 	[Fact]
 	public void BaseRestRequest_HasEnqueuedAtTimestamp()
 	{

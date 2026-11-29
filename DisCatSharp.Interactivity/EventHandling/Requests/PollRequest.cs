@@ -29,7 +29,7 @@ public class PollRequest : IDisposable
 	/// <param name="emojis"></param>
 	public PollRequest(DiscordMessage message, TimeSpan timeout, IEnumerable<DiscordEmoji> emojis)
 	{
-		this.Tcs = new();
+		this.Tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		this.Ct = new(timeout);
 		this.Ct.Token.Register(() => this.Tcs.TrySetResult(true));
 		this.Timeout = timeout;

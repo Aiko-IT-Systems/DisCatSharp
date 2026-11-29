@@ -46,7 +46,7 @@ internal class PaginationRequest : IPaginationRequest, IDisposable
 		CancellationToken cancellationToken = default
 	)
 	{
-		this._tcs = new();
+		this._tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		this._ct = cancellationToken.CanBeCanceled
 			? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
 			: new CancellationTokenSource();

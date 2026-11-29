@@ -20,7 +20,7 @@ public sealed class AsyncManualResetEvent
 	/// <param name="initialState">Initial state of this event.</param>
 	public AsyncManualResetEvent(bool initialState)
 	{
-		this._resetTcs = new();
+		this._resetTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		if (initialState)
 			this._resetTcs.TrySetResult(initialState);
 	}
@@ -30,15 +30,15 @@ public sealed class AsyncManualResetEvent
 	/// </summary>
 	public bool IsSet => this._resetTcs?.Task?.IsCompleted == true;
 
-	// Spawn a threadpool thread instead of making a task
-	// Maybe overkill, but I am less unsure of this than awaits and
-	// potentially cross-scheduler interactions
 	/// <summary>
-	///     Asynchronously signal this event.
+	///     Signals the event and schedules its pending waiters.
 	/// </summary>
-	/// <returns></returns>
+	/// <returns>A completed task once the event is signaled.</returns>
 	public Task SetAsync()
-		=> Task.Run(() => this._resetTcs.TrySetResult(true));
+	{
+		this._resetTcs.TrySetResult(true);
+		return Task.CompletedTask;
+	}
 
 	/// <summary>
 	///     Asynchronously wait for this event to be signaled.
@@ -55,7 +55,7 @@ public sealed class AsyncManualResetEvent
 		while (true)
 		{
 			var tcs = this._resetTcs;
-			if (!tcs.Task.IsCompleted || Interlocked.CompareExchange(ref this._resetTcs, new(), tcs) == tcs)
+			if (!tcs.Task.IsCompleted || Interlocked.CompareExchange(ref this._resetTcs, new(TaskCreationOptions.RunContinuationsAsynchronously), tcs) == tcs)
 				return;
 		}
 	}

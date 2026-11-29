@@ -77,9 +77,9 @@ public sealed class LavalinkGuildPlayer
 	private bool _isDisposed;
 
 	/// <summary>
-	///     <see cref="TaskCompletionSource" /> for the queue.
+	///     The active queue entry's end signal, retained until its post-play hook completes.
 	/// </summary>
-	private TaskCompletionSource<bool>? _queueTsc = null;
+	private volatile TaskCompletionSource<bool>? _queueTsc;
 
 	/// <summary>
 	///     Gets or sets the repeat mode for the queue.
@@ -259,15 +259,18 @@ public sealed class LavalinkGuildPlayer
 	/// <returns></returns>
 	private Task OnTrackEnded(LavalinkGuildPlayer sender, LavalinkTrackEndedEventArgs args)
 	{
-		if (this.QUEUE_SYSTEM_ENABLED)
-		{
-			this._queueTsc?.SetResult(true);
-			this.PlayNextInQueue();
-		}
-
 		if (this.CurrentTrack?.Info.Identifier == args.Track.Info.Identifier)
 			this.Player.Track = null;
 		args.Handled = false;
+
+		if (this.QUEUE_SYSTEM_ENABLED)
+		{
+			var trackFinished = this._queueTsc;
+			if (trackFinished is null)
+				this.PlayNextInQueue();
+			else
+				trackFinished.TrySetResult(true);
+		}
 		return Task.CompletedTask;
 	}
 
@@ -901,25 +904,32 @@ public sealed class LavalinkGuildPlayer
 				this._currentTrack = nextTrack;
 		}
 
-		if (nextTrack is not null)
+		if (nextTrack is null)
+			return;
+
+		var trackFinished = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+		this._queueTsc = trackFinished;
+		try
 		{
-			this._queueTsc = new();
-
 			var queueEntry = this.Session.Config.QueueEntry.AddTrack(nextTrack);
-
 			if (await queueEntry.BeforePlayingAsync(this).ConfigureAwait(false))
 			{
 				await this.PlayAsync(queueEntry.Track).ConfigureAwait(false);
-
-				await this._queueTsc.Task.ConfigureAwait(false);
-				this._queueTsc = null!;
-
+				await trackFinished.Task.ConfigureAwait(false);
 				await queueEntry.AfterPlayingAsync(this).ConfigureAwait(false);
 			}
 
 			if (this._repeatMode == RepeatMode.All)
 				this._playedTracks.Add(nextTrack);
 		}
+		finally
+		{
+			// The next queued track can start only after the current track's hooks and repeat bookkeeping.
+			this._queueTsc = null;
+		}
+
+		if (trackFinished.Task.IsCompletedSuccessfully)
+			this.PlayNextInQueue();
 	}
 
 	#endregion
