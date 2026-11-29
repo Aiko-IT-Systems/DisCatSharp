@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
-using System.Text;
+using System.Globalization;
 
 using DisCatSharp.Voice.Interfaces.Dave;
 
@@ -34,6 +34,11 @@ internal sealed class LibDaveMlsProvider : IMlsProvider, IDisposable
 	private readonly ulong _channelId;
 	private readonly ILogger _logger;
 	private DaveSessionSafeHandle? _session;
+	/// <summary>
+	///     Last roster applied to the native handle. libdave retains it across MLS resets.
+	/// </summary>
+	private readonly HashSet<ulong> _nativeRecognizedUsers = [];
+
 	private bool _disposed;
 
 	/// <summary>
@@ -80,6 +85,7 @@ internal sealed class LibDaveMlsProvider : IMlsProvider, IDisposable
 		{
 			this._session?.Dispose();
 			this._session = null;
+			this._nativeRecognizedUsers.Clear();
 			this._session = DaveNative.SessionCreate(
 				IntPtr.Zero,
 				string.Empty,   // empty → libdave generates a transient signing key; passing the real session ID
@@ -144,61 +150,39 @@ internal sealed class LibDaveMlsProvider : IMlsProvider, IDisposable
 	}
 
 	/// <inheritdoc/>
-	public unsafe MlsCommitResult ProcessProposals(byte[] proposalsBytes, IReadOnlySet<ulong> recognizedUserIds)
+	public void SetRecognizedUsers(IReadOnlySet<ulong> userIds)
+	{
+		if (this._session is null || this._session.IsInvalid)
+			return;
+
+		this._nativeRecognizedUsers.RemoveWhere(id =>
+		{
+			if (userIds.Contains(id))
+				return false;
+
+			DaveNative.SessionRemoveRecognizedUser(this._session, id.ToString(CultureInfo.InvariantCulture));
+			return true;
+		});
+
+		foreach (var id in userIds)
+		{
+			if (this._nativeRecognizedUsers.Contains(id))
+				continue;
+
+			DaveNative.SessionAddRecognizedUser(this._session, id.ToString(CultureInfo.InvariantCulture));
+			this._nativeRecognizedUsers.Add(id);
+		}
+	}
+
+	/// <inheritdoc/>
+	public unsafe MlsCommitResult ProcessProposals(byte[] proposalsBytes)
 	{
 		this.EnsureSession();
 
-		var knownUserIds = new List<ulong>(recognizedUserIds.Count);
-		foreach (var id in recognizedUserIds)
-			knownUserIds.Add(id);
-
-		var userIdStrings = new byte[knownUserIds.Count][];
-		for (var i = 0; i < knownUserIds.Count; i++)
-			userIdStrings[i] = Encoding.UTF8.GetBytes(knownUserIds[i].ToString() + '\0');
-
-		var userCount = (nuint)knownUserIds.Count;
-		byte* commitWelcomePtr = null;
-		nuint commitWelcomeLength = 0;
-
-		if (userCount == 0)
-		{
-			fixed (byte* pProposals = proposalsBytes)
-			{
-				DaveNative.SessionProcessProposals(
-					this._session!,
-					pProposals, (nuint)proposalsBytes.Length,
-					null, 0,
-					out commitWelcomePtr, out commitWelcomeLength);
-			}
-		}
-		else
-		{
-			var handles = new GCHandle[userIdStrings.Length];
-			var userIdPtrs = new byte*[userIdStrings.Length];
-			try
-			{
-				for (var i = 0; i < userIdStrings.Length; i++)
-				{
-					handles[i] = GCHandle.Alloc(userIdStrings[i], GCHandleType.Pinned);
-					userIdPtrs[i] = (byte*)handles[i].AddrOfPinnedObject();
-				}
-
-				fixed (byte* pProposals = proposalsBytes)
-				fixed (byte** pUserIds = userIdPtrs)
-				{
-					DaveNative.SessionProcessProposals(
-						this._session!,
-						pProposals, (nuint)proposalsBytes.Length,
-						pUserIds, userCount,
-						out commitWelcomePtr, out commitWelcomeLength);
-				}
-			}
-			finally
-			{
-				foreach (var h in handles)
-					if (h.IsAllocated) h.Free();
-			}
-		}
+		byte* commitWelcomePtr;
+		nuint commitWelcomeLength;
+		fixed (byte* proposals = proposalsBytes)
+			DaveNative.SessionProcessProposals(this._session!, proposals, (nuint)proposalsBytes.Length, out commitWelcomePtr, out commitWelcomeLength);
 
 		// Treat native output as commit payload; welcome processing is handled by OP30/ProcessWelcome.
 		// libdave allocated this buffer; free after copying to managed memory.
@@ -260,70 +244,17 @@ internal sealed class LibDaveMlsProvider : IMlsProvider, IDisposable
 	}
 
 	/// <inheritdoc/>
-	public unsafe bool ProcessWelcome(byte[] welcomeBytes, byte[] ratchetKey, IReadOnlySet<ulong> recognizedUserIds)
+	public unsafe bool ProcessWelcome(byte[] welcomeBytes)
 	{
 		this.EnsureSession();
 		this.IsGroupReady = false;
 
-		var knownUserIds = new List<ulong>(recognizedUserIds.Count);
-		foreach (var id in recognizedUserIds)
-			knownUserIds.Add(id);
+		IntPtr resultHandle;
+		fixed (byte* welcome = welcomeBytes)
+			resultHandle = DaveNative.SessionProcessWelcome(this._session!, welcome, (nuint)welcomeBytes.Length);
 
-		var userIdStrings = new byte[knownUserIds.Count][];
-		for (var i = 0; i < knownUserIds.Count; i++)
-			userIdStrings[i] = Encoding.UTF8.GetBytes(knownUserIds[i].ToString() + '\0');
-
-		var userCount = (nuint)knownUserIds.Count;
-		var resultHandle = IntPtr.Zero;
-
-		if (userCount == 0)
-		{
-			fixed (byte* pWelcome = welcomeBytes)
-			{
-				resultHandle = DaveNative.SessionProcessWelcome(
-					this._session!,
-					pWelcome, (nuint)welcomeBytes.Length,
-					null, 0);
-			}
-		}
-		else
-		{
-			var handles = new GCHandle[userIdStrings.Length];
-			var userIdPtrs = new byte*[userIdStrings.Length];
-			try
-			{
-				for (var i = 0; i < userIdStrings.Length; i++)
-				{
-					handles[i] = GCHandle.Alloc(userIdStrings[i], GCHandleType.Pinned);
-					userIdPtrs[i] = (byte*)handles[i].AddrOfPinnedObject();
-				}
-
-				fixed (byte* pWelcome = welcomeBytes)
-				fixed (byte** pUserIds = userIdPtrs)
-				{
-					resultHandle = DaveNative.SessionProcessWelcome(
-						this._session!,
-						pWelcome, (nuint)welcomeBytes.Length,
-						pUserIds, userCount);
-				}
-			}
-			finally
-			{
-				foreach (var h in handles)
-					if (h.IsAllocated) h.Free();
-			}
-		}
-
-		// libdave allocated this result handle; always destroy it.
-		try
-		{
-			// Nothing to read from the welcome result — existence confirms success.
-		}
-		finally
-		{
-			if (resultHandle != IntPtr.Zero)
-				DaveNative.WelcomeResultDestroy(resultHandle);
-		}
+		if (resultHandle != IntPtr.Zero)
+			DaveNative.WelcomeResultDestroy(resultHandle);
 
 		// Only mark the group ready when libdave returned a valid result handle.
 		// A null handle indicates the welcome was rejected or failed internally.

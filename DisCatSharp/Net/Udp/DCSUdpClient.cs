@@ -1,6 +1,5 @@
 using System;
-using System.Collections.Concurrent;
-using System.Diagnostics.CodeAnalysis;
+using System.Net;
 using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
@@ -8,144 +7,66 @@ using System.Threading.Tasks;
 namespace DisCatSharp.Net.Udp;
 
 /// <summary>
-///     The default, native-based UDP client implementation.
+///     Connects a UDP socket to the configured endpoint so only datagrams from that peer are received.
 /// </summary>
 internal class DcsUdpClient : BaseUdpClient
 {
+	/// <summary>
+	///     Serializes socket replacement and closure.
+	/// </summary>
 	private readonly Lock _sync = new();
 
 	/// <summary>
-	///     Gets the packet queue.
-	/// </summary>
-	private readonly BlockingCollection<byte[]> _packetQueue;
-
-	/// <summary>
-	///     Gets the cancellation token source.
-	/// </summary>
-	private readonly CancellationTokenSource _tokenSource;
-
-	/// <summary>
-	///     Gets the client.
+	///     The currently configured socket, captured independently by each operation.
 	/// </summary>
 	private UdpClient? _client;
 
-	/// <summary>
-	///     Gets the end point.
-	/// </summary>
-	private ConnectionEndpoint _endPoint;
-
-	/// <summary>
-	///     Gets the receiver task.
-	/// </summary>
-	[SuppressMessage("CodeQuality", "IDE0052:Remove unread private members",
-		Justification = "<Pending>")]
-	private Task? _receiverTask;
-
-	/// <summary>
-	///     Creates a new UDP client instance.
-	/// </summary>
-	public DcsUdpClient()
-	{
-		this._packetQueue = [];
-		this._tokenSource = new();
-	}
-
-	/// <summary>
-	///     Gets the cancellation token.
-	/// </summary>
-	private CancellationToken TOKEN => this._tokenSource.Token;
-
-	/// <summary>
-	///     Configures the UDP client.
-	/// </summary>
-	/// <param name="endpoint">Endpoint that the client will be communicating with.</param>
+	/// <inheritdoc/>
 	public override void Setup(ConnectionEndpoint endpoint)
 	{
 		lock (this._sync)
 		{
-			this._endPoint = endpoint;
-
+			var client = IPAddress.TryParse(endpoint.Hostname, out var address)
+				? new UdpClient(address.AddressFamily)
+				: new UdpClient();
 			try
 			{
-				this._client?.Close();
+				client.Connect(endpoint.Hostname, endpoint.Port);
 			}
-			catch (Exception)
+			catch
 			{
-				// Ignore close errors; we are re-binding anyway.
+				client.Dispose();
+				throw;
 			}
 
-			while (this._packetQueue.TryTake(out _))
-			{ }
-
-			this._client = new();
-			if (this._receiverTask is null || this._receiverTask.IsCompleted)
-				this._receiverTask = Task.Run(this.ReceiverLoopAsync, this.TOKEN);
+			Interlocked.Exchange(ref this._client, client)?.Dispose();
 		}
 	}
 
-	/// <summary>
-	///     Sends a datagram.
-	/// </summary>
-	/// <param name="data">Datagram.</param>
-	/// <param name="dataLength">Length of the datagram.</param>
-	/// <returns></returns>
+	/// <inheritdoc/>
 	public override Task SendAsync(byte[] data, int dataLength)
+		=> (Volatile.Read(ref this._client) ?? throw new InvalidOperationException("UDP client is not configured. Call Setup() first."))
+			.SendAsync(data, dataLength);
+
+	/// <inheritdoc/>
+	public override async Task<byte[]> ReceiveAsync(CancellationToken cancellationToken = default)
 	{
-		return this._client is null
-			? throw new InvalidOperationException("UDP client is not configured. Call Setup() first.")
-			: (Task)this._client.SendAsync(data, dataLength, this._endPoint.Hostname, this._endPoint.Port);
+		var client = Volatile.Read(ref this._client) ?? throw new InvalidOperationException("UDP client is not configured. Call Setup() first.");
+		var datagram = await client.ReceiveAsync(cancellationToken).ConfigureAwait(false);
+		return datagram.Buffer;
 	}
 
-	/// <summary>
-	///     Receives a datagram.
-	/// </summary>
-	/// <returns>The received bytes.</returns>
-	public override Task<byte[]> ReceiveAsync(CancellationToken cancellationToken = default)
-	{
-		if (!cancellationToken.CanBeCanceled)
-			return Task.FromResult(this._packetQueue.Take(this.TOKEN));
-
-		using var linkedTokenSource = CancellationTokenSource.CreateLinkedTokenSource(this.TOKEN, cancellationToken);
-		return Task.FromResult(this._packetQueue.Take(linkedTokenSource.Token));
-	}
-
-	/// <summary>
-	///     Closes and disposes the client.
-	/// </summary>
+	/// <inheritdoc/>
 	public override void Close()
 	{
-		this._tokenSource.Cancel();
-		try
-		{
-			this._client?.Close();
-		}
-		catch (Exception)
-		{
-			// Nothing
-		}
-
-		// dequeue all the packets
-		this._packetQueue.Dispose();
+		lock (this._sync)
+			Interlocked.Exchange(ref this._client, null)?.Dispose();
 	}
 
 	/// <summary>
-	///     Receivers the loop.
+	///     Creates a default UDP transport for a voice connection.
 	/// </summary>
-	private async Task ReceiverLoopAsync()
-	{
-		while (!this.TOKEN.IsCancellationRequested)
-			try
-			{
-				var packet = await this._client.ReceiveAsync(this.TOKEN).ConfigureAwait(false);
-				this._packetQueue.Add(packet.Buffer, this.TOKEN);
-			}
-			catch (Exception)
-			{ }
-	}
-
-	/// <summary>
-	///     Creates a new instance of <see cref="BaseUdpClient" />.
-	/// </summary>
+	/// <returns>A new, unconfigured UDP client.</returns>
 	public static BaseUdpClient CreateNew()
 		=> new DcsUdpClient();
 }

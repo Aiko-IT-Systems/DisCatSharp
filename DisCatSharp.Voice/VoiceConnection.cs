@@ -197,6 +197,11 @@ public sealed class VoiceConnection : IDisposable
 	private int _protocolSelectionStarted;
 
 	/// <summary>
+	///     Voice gateway membership for this identify session, including events received before OP 4.
+	/// </summary>
+	private readonly HashSet<ulong> _voiceGatewayMembers = [];
+
+	/// <summary>
 	///     Gets or sets the nonce.
 	/// </summary>
 	private uint _nonce;
@@ -929,6 +934,7 @@ public sealed class VoiceConnection : IDisposable
 		if (isNewSession)
 		{
 			Interlocked.Exchange(ref this._protocolSelectionStarted, 0);
+			this._voiceGatewayMembers.Clear();
 			vdp.OpCode = 0;
 			this._lastSeq = -1;
 			vdp.Payload = new VoiceIdentifyPayload
@@ -1349,7 +1355,8 @@ public sealed class VoiceConnection : IDisposable
 		{
 			try
 			{
-				await this._pauseEvent.WaitAsync().ConfigureAwait(false);
+				await this._pauseEvent.WaitAsync().WaitAsync(token).ConfigureAwait(false);
+				token.ThrowIfCancellationRequested();
 				var hasPacket = reader.TryRead(out var rawPacket);
 				if (hasPacket)
 				{
@@ -1411,7 +1418,7 @@ public sealed class VoiceConnection : IDisposable
 					{
 						var nullpacket = new byte[nullpcm.Length];
 						var nullpacketmem = nullpacket.AsMemory();
-						await this.EnqueuePacketAsync(new(nullpacketmem, 20, true), CancellationToken.None).ConfigureAwait(false);
+						await this.EnqueuePacketAsync(new(nullpacketmem, 20, true), token).ConfigureAwait(false);
 					}
 				}
 				else if (this._queueCount is 0)
@@ -1460,26 +1467,22 @@ public sealed class VoiceConnection : IDisposable
 		missingFrames = 0;
 		sequence = 0;
 
+		if (Rtp.IsOtherMedia(data))
+			return false;
+
 		if (!this._rtp.IsRtpHeader(data))
 		{
 			this.PublishVoicePacketDropped(VoicePacketDropReason.MalformedRtp, 0, null, null, "invalid RTP header");
 			return false;
 		}
 
-		this._rtp.DecodeHeader(data, out var shortSequence, out _, out var ssrc, out var hasExtension);
-
-		// Discord *_rtpsize AAD = exactly the fixed 12-byte RTP header. No CSRC entries.
-		// Extension bytes are NOT part of AAD — they are inside the ciphertext.
-		var headerLength = Rtp.HEADER_SIZE; // Discord *_rtpsize: AAD is always the fixed 12-byte RTP header
-
-		if (headerLength >= data.Length)
+		if (!Sodium.IsAeadMode(this._selectedEncryptionMode) && (data[0] & 0x0F) != 0)
 		{
-			this._discord.Logger.LogWarning(VoiceEvents.VoiceReceiveFailure,
-				"Dropping RTP packet: computed header length ({HeaderLength} bytes) >= packet length ({PacketLength} bytes)",
-				headerLength, data.Length);
-			this.PublishVoicePacketDropped(VoicePacketDropReason.MalformedRtp, ssrc, null, null, "header length exceeds packet length");
+			this.PublishVoicePacketDropped(VoicePacketDropReason.MalformedRtp, 0, null, null, "legacy transport does not support CSRCs");
 			return false;
 		}
+
+		this._rtp.DecodeHeader(data, out var shortSequence, out _, out var ssrc, out var hasExtension);
 
 		if (!this._transmittingSsrCs.TryGetValue(ssrc, out var vtx))
 		{
@@ -1515,104 +1518,57 @@ public sealed class VoiceConnection : IDisposable
 		byte[]? daveDecrypted = null;
 		try
 		{
+			var extensionLength = 0;
 			if (Sodium.IsAeadMode(this._selectedEncryptionMode))
 			{
-				// AEAD receive path — rtpsize variants follow the SRTP §3.1 rule:
-				//   Unencrypted (AAD) = 12-byte fixed RTP header
-				//                     + 4-byte extension preamble (profile+length) IF X=1
-				//   Ciphertext        = extension body (if X=1) + Opus payload
-				//   Suffix            = [tag 16 bytes][counter 4 bytes]
-				//
-				// After decryption the extension body sits at the front of the plaintext and
-				// must be stripped before passing the result to the Opus decoder.
-				var aeadHeaderLen = Rtp.HEADER_SIZE; // 12 bytes for non-extended packets
-				var extBodyLen = 0;
-
-				if (hasExtension && data.Length > Rtp.HEADER_SIZE + 4)
-				{
-					// Extension preamble (profile 2 bytes + length-words 2 bytes) is authenticated
-					// but NOT encrypted — include it in the AAD.
-					// Extension body (length-words × 4 bytes) is encrypted as part of the ciphertext.
-					aeadHeaderLen = Rtp.HEADER_SIZE + 4; // 16 bytes
-					extBodyLen = BinaryPrimitives.ReadUInt16BigEndian(data.Slice(14, 2)) * 4;
-				}
-
-				var minLen = aeadHeaderLen + Sodium.AES_GCM_TAG_SIZE + Sodium.AEAD_NONCE_SUFFIX_SIZE;
-				if (data.Length <= minLen)
+				if (!Rtp.TryGetAeadLayout(data, out var headerLength, out extensionLength))
 				{
 					this.PublishVoicePacketDropped(VoicePacketDropReason.MalformedRtp, ssrc, sequence, vtx, "AEAD packet too small");
 					return false;
 				}
 
-				var ciphertextLen = data.Length - aeadHeaderLen - Sodium.AES_GCM_TAG_SIZE - Sodium.AEAD_NONCE_SUFFIX_SIZE;
-				var ciphertext = data.Slice(aeadHeaderLen, ciphertextLen);
-				var tag = data.Slice(data.Length - Sodium.AES_GCM_TAG_SIZE - Sodium.AEAD_NONCE_SUFFIX_SIZE, Sodium.AES_GCM_TAG_SIZE);
-				var nonceCounter4 = data[^Sodium.AEAD_NONCE_SUFFIX_SIZE..];
-				var aad = data[..aeadHeaderLen];
+				var tagOffset = data.Length - Sodium.AES_GCM_TAG_SIZE - Sodium.AEAD_NONCE_SUFFIX_SIZE;
+				var ciphertextLength = tagOffset - headerLength;
+				opusSpan = opus.Span[..ciphertextLength];
+				this._sodium.DecryptAead(data[headerLength..tagOffset], opusSpan,
+					data.Slice(tagOffset, Sodium.AES_GCM_TAG_SIZE), data[^Sodium.AEAD_NONCE_SUFFIX_SIZE..],
+					data[..headerLength], this._selectedEncryptionMode);
 
-				// One-shot diagnostic: log AEAD receive layout for the first packet.
 				if (Interlocked.CompareExchange(ref this._aeadDiagLogged, 1, 0) == 0)
-				{
-					var counterValue = BinaryPrimitives.ReadUInt32LittleEndian(nonceCounter4);
-					Span<byte> diagNonce = stackalloc byte[12];
-					BinaryPrimitives.WriteUInt32LittleEndian(diagNonce, counterValue);
 					this._voiceLogger.VoiceDebug(VoiceEvents.VoiceDispatch,
-						"[AEAD recv diag] mode={Mode} pktLen={PktLen} aeadHdrLen={HdrLen} hasExt={HasExt} extBodyLen={ExtBodyLen} " +
-						"ciphertextLen={CiphertextLen} tagLen={TagLen} counterValue={CounterValue} " +
-						"counter=[{C0:X2}{C1:X2}{C2:X2}{C3:X2}] " +
-						"nonce=[{N0:X2}{N1:X2}{N2:X2}{N3:X2}{N4:X2}{N5:X2}{N6:X2}{N7:X2}{N8:X2}{N9:X2}{N10:X2}{N11:X2}] " +
-						"aadLen={AadLen} keyLen={KeyLen}",
-						this._selectedEncryptionMode, data.Length, aeadHeaderLen, hasExtension, extBodyLen,
-						ciphertextLen, tag.Length, counterValue,
-						nonceCounter4[0], nonceCounter4[1], nonceCounter4[2], nonceCounter4[3],
-						diagNonce[0], diagNonce[1], diagNonce[2], diagNonce[3],
-						diagNonce[4], diagNonce[5], diagNonce[6], diagNonce[7],
-						diagNonce[8], diagNonce[9], diagNonce[10], diagNonce[11],
-						aad.Length, this._sodium.KeyLength);
-
-					var cipherStart = data[aeadHeaderLen..];
-					var first8 = cipherStart.Length >= 8 ? cipherStart[..8].ToArray() : cipherStart.ToArray();
-					this._voiceLogger.VoiceDebug(VoiceEvents.VoiceDispatch, "[AEAD recv diag] ciphertext first 8 bytes: {Bytes}", BitConverter.ToString(first8));
-
-					var last20 = data[^Math.Min(20, data.Length)..].ToArray();
-					this._voiceLogger.VoiceDebug(VoiceEvents.VoiceDispatch, "[AEAD recv diag] packet last 20 bytes (tag+counter): {Bytes}", BitConverter.ToString(last20));
-				}
-
-				opus = opus[..ciphertextLen];
-				opusSpan = opus.Span;
-				this._sodium.DecryptAead(ciphertext, opusSpan, tag, nonceCounter4, aad, this._selectedEncryptionMode);
-
-				// Strip the decrypted extension body from the front of the plaintext.
-				// When aeadHeaderLen=16 the preamble is in the AAD; the body is the first
-				// extBodyLen bytes of the decrypted output and must be removed before Opus decode.
-				if (extBodyLen > 0 && opusSpan.Length > extBodyLen)
-					opusSpan = opusSpan[extBodyLen..];
+						"[AEAD recv diag] mode={Mode} pktLen={PacketLength} headerLen={HeaderLength} extensionLen={ExtensionLength}",
+						this._selectedEncryptionMode, data.Length, headerLength, extensionLength);
 			}
 			else
 			{
-				// Legacy XSalsa20 receive path
+				// Legacy modes encrypt the entire extension, including its preamble.
 				Span<byte> nonce = stackalloc byte[Sodium.NonceSize];
 				this._sodium.GetNonce(data, nonce, this._selectedEncryptionMode);
 				this._rtp.GetDataFromPacket(data, out var encryptedOpus, this._selectedEncryptionMode);
-
-				var opusSize = Sodium.CalculateSourceSize(encryptedOpus);
-				opus = opus[..opusSize];
-				opusSpan = opus.Span;
+				opusSpan = opus.Span[..Sodium.CalculateSourceSize(encryptedOpus)];
 				this._sodium.Decrypt(encryptedOpus, opusSpan, nonce);
+				if (hasExtension)
+				{
+					if (opusSpan.Length < 4)
+					{
+						this.PublishVoicePacketDropped(VoicePacketDropReason.MalformedExtension, ssrc, sequence, vtx, "truncated legacy RTP extension");
+						return false;
+					}
+
+					extensionLength = 4 + BinaryPrimitives.ReadUInt16BigEndian(opusSpan[2..]) * 4;
+				}
 			}
 
-			// Receive pipeline ordering:
-			// 1. RTP header parsed + CSRC-aware offset computed
-			// 2. DAVE decrypt (operates on payload starting after RTP header; DAVE preserves the unencrypted extension bytes)
-			// 3. RFC 5285 RTP extension stripped from decrypted payload
-			// 4. Opus decode
-			// This ordering must not be changed: DAVE encrypts from the payload start,
-			// and extension data lives in the unencrypted portion that DAVE passes through unchanged.
+			if (!Rtp.TryStripPayloadFraming(ref opusSpan, extensionLength, (data[0] & 0x20) != 0))
+			{
+				this.PublishVoicePacketDropped(VoicePacketDropReason.MalformedExtension, ssrc, sequence, vtx, "invalid RTP extension or padding length");
+				return false;
+			}
 
 			// DAVE E2EE: once DAVE is negotiated, we should only attempt Opus decode on successfully
 			// decrypted SFrame payloads. Passing encrypted bytes to Opus causes invalid packets and
 			// can destabilize receive.
-			if (this._daveSession is not null)
+			if (this._daveSession is not null && !DaveFrameProcessor.IsSignalFrame(opusSpan))
 			{
 				if (!this._daveSession.IsMediaReady)
 				{
@@ -1646,80 +1602,6 @@ public sealed class VoiceConnection : IDisposable
 					return false;
 				}
 			}
-
-			// Strip extensions, if any
-			if (hasExtension)
-				// RFC 5285, 4.2 One-Byte header
-				// http://www.rfcreader.com/#rfc5285_line186
-				if (opusSpan.Length >= 4 && opusSpan[0] is 0xBE && opusSpan[1] is 0xDE)
-				{
-					var extWords = (opusSpan[2] << 8) | opusSpan[3];
-					var extBytes = extWords * 4;
-					var extEnd = 4 + extBytes;
-					if (extEnd > opusSpan.Length)
-					{
-						this._voiceLogger.VoiceDebug(VoiceEvents.VoiceReceiveFailure,
-							"[VoiceRecv] Dropping packet with malformed RTP extension length: ssrc={Ssrc} seq={Seq} extEnd={ExtEnd} payloadLen={PayloadLen}",
-							ssrc, sequence, extEnd, opusSpan.Length);
-						this.PublishVoicePacketDropped(VoicePacketDropReason.MalformedExtension, ssrc, sequence, vtx, "malformed RTP extension length");
-						return false;
-					}
-
-					var i = 4;
-					while (i < extEnd)
-					{
-						var extByte = opusSpan[i];
-
-						// 0 means padding between elements.
-						if (extByte == 0)
-						{
-							i++;
-							continue;
-						}
-
-						var id = (byte)(extByte >> 4);
-						var len = (extByte & 0x0F) + 1;
-
-						// 0xF is reserved by RFC 5285; skip defensively.
-						if (id == 0x0F)
-						{
-							i++;
-							continue;
-						}
-
-						i++;
-						if (i + len > extEnd)
-						{
-							this._voiceLogger.VoiceDebug(VoiceEvents.VoiceReceiveFailure,
-								"[VoiceRecv] Dropping packet with malformed RTP extension element: ssrc={Ssrc} seq={Seq} extIndex={Index} extEnd={ExtEnd}",
-								ssrc, sequence, i, extEnd);
-							this.PublishVoicePacketDropped(VoicePacketDropReason.MalformedExtension, ssrc, sequence, vtx, "malformed RTP extension element");
-							return false;
-						}
-
-						i += len;
-					}
-
-					// Strip extension padding too
-					while (i < opusSpan.Length && opusSpan[i] is 0)
-						i++;
-
-					if (i >= opusSpan.Length)
-					{
-						this._voiceLogger.VoiceDebug(VoiceEvents.VoiceReceiveFailure,
-							"[VoiceRecv] Dropping packet with no Opus payload after RTP extension strip: ssrc={Ssrc} seq={Seq}",
-							ssrc, sequence);
-						this.PublishVoicePacketDropped(VoicePacketDropReason.MalformedExtension, ssrc, sequence, vtx, "no payload after extension strip");
-						return false;
-					}
-
-					opusSpan = opusSpan[i..];
-				}
-
-			// Handle the RFC 5285 two-byte extension header marker defensively by trimming it.
-			// The payload is treated as opaque here and removed before Opus decode.
-			if (opusSpan.Length >= 2 && opusSpan[0] is 0x90)
-				opusSpan = opusSpan[2..];
 
 			switch (gap)
 			{
@@ -1761,11 +1643,13 @@ public sealed class VoiceConnection : IDisposable
 				return false;
 			}
 
+			opusSpan.CopyTo(opus.Span);
+			opus = opus[..opusSpan.Length];
 			pcm = pcm[..pcmSpan.Length];
+			vtx.LastTrueSequence = sequence;
 		}
 		finally
 		{
-			vtx.LastTrueSequence = sequence;
 			if (daveDecrypted != null && daveDecrypted.Length > 0)
 				ArrayPool<byte>.Shared.Return(daveDecrypted);
 		}
@@ -1867,6 +1751,7 @@ public sealed class VoiceConnection : IDisposable
 			try
 			{
 				var data = await this._udpClient.ReceiveAsync(token).ConfigureAwait(false);
+				token.ThrowIfCancellationRequested();
 				if (data.Length is 8)
 					this.ProcessKeepalive(data);
 				else if (this._configuration.EnableIncoming && this._isInitialized)
@@ -2042,7 +1927,7 @@ public sealed class VoiceConnection : IDisposable
 				await this.WsSendAsync(hbj).ConfigureAwait(false);
 
 				this._lastHeartbeat = dt;
-				await Task.Delay(this._heartbeatInterval, CancellationToken.None).ConfigureAwait(false);
+				await Task.Delay(this._heartbeatInterval, token).ConfigureAwait(false);
 			}
 			catch (OperationCanceledException)
 			{
@@ -2083,38 +1968,50 @@ public sealed class VoiceConnection : IDisposable
 	/// <returns>A task representing stage 1 handshake work.</returns>
 	private async Task Stage1(VoiceReadyPayload voiceReady)
 	{
+		await this.WaitForStoppedUdpTasksAsync().ConfigureAwait(false);
+		this.ClearAudioSenders();
+		this._daveSession?.Dispose();
+		this._daveSession = null;
+		var token = this.TOKEN;
 		this._udpClient.Setup(this.UdpEndpoint);
 		this._voiceLogger.VoiceDebug(VoiceEvents.VoiceHandshake,
 			"[Voice] Stage1 UDP discovery started: endpoint={Host}:{Port}",
 			this.UdpEndpoint.Hostname, this.UdpEndpoint.Port);
 
-		var pck = new byte[74];
-		byte[]? ipd = null;
-		for (var attempt = 1; attempt <= 3; attempt++)
+		var probe = VoiceUdpDiscovery.CreateProbe(this._ssrc);
+		IPAddress? ip = null;
+		ushort port = 0;
+		for (var attempt = 1; attempt <= 3 && ip is null; attempt++)
 		{
-			PreparePacketStage1(pck);
-			await this._udpClient.SendAsync(pck, pck.Length).ConfigureAwait(false);
+			await this._udpClient.SendAsync(probe, probe.Length).ConfigureAwait(false);
 			this._voiceLogger.VoiceDebug(VoiceEvents.VoiceHandshake,
 				"[Voice] Stage1 UDP discovery probe sent (attempt {Attempt}/3)", attempt);
 
 			try
 			{
-				using var discoveryTimeout = CancellationTokenSource.CreateLinkedTokenSource(this.TOKEN);
+				using var discoveryTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
 				discoveryTimeout.CancelAfter(TimeSpan.FromSeconds(3));
-				ipd = await this._udpClient.ReceiveAsync(discoveryTimeout.Token).ConfigureAwait(false);
-				break;
+				while (true)
+				{
+					var reply = await this._udpClient.ReceiveAsync(discoveryTimeout.Token).ConfigureAwait(false);
+					discoveryTimeout.Token.ThrowIfCancellationRequested();
+					if (VoiceUdpDiscovery.TryParseReply(reply, this._ssrc, out ip, out port))
+						break;
+
+					this._voiceLogger.VoiceDebug(VoiceEvents.VoiceHandshake,
+						"[Voice] Ignoring invalid UDP discovery reply ({Length} bytes)", reply.Length);
+				}
 			}
-			catch (OperationCanceledException) when (!this.TOKEN.IsCancellationRequested)
+			catch (OperationCanceledException) when (!token.IsCancellationRequested)
 			{
 				this._discord.Logger.LogWarning(VoiceEvents.VoiceHandshake,
 					"[Voice] Stage1 UDP discovery timed out (attempt {Attempt}/3)", attempt);
 			}
 		}
 
-		if (ipd is null)
+		if (ip is null)
 			throw new TimeoutException("Voice UDP endpoint discovery timed out after 3 attempts.");
 
-		ReadPacket(ipd, out var ip, out var port);
 		this._discoveredEndpoint = new()
 		{
 			Address = ip,
@@ -2142,34 +2039,8 @@ public sealed class VoiceConnection : IDisposable
 		var vsj = JsonConvert.SerializeObject(vsp, Formatting.None);
 		await this.WsSendAsync(vsj).ConfigureAwait(false);
 
-		this._senderTokenSource = new();
-		this._senderTask = Task.Run(this.VoiceSenderTask, this.SENDER_TOKEN);
-
 		this._receiverTokenSource = new();
 		this._receiverTask = Task.Run(this.UdpReceiverTask, this.RECEIVER_TOKEN);
-		return;
-
-		void ReadPacket(byte[] packet, out IPAddress decodedIp, out ushort decodedPort)
-		{
-			var packetSpan = packet.AsSpan();
-
-			var ipString = Utilities.UTF8.GetString(packet, 8, 64 /* 74 - 10 */).TrimEnd('\0');
-			decodedIp = IPAddress.Parse(ipString);
-
-			decodedPort = BinaryPrimitives.ReadUInt16BigEndian(packetSpan[72..] /* 74 - 2 */);
-		}
-
-		void PreparePacketStage1(byte[] packet)
-		{
-			var ssrc = this._ssrc;
-			ushort type = 0x1;
-			ushort length = 70;
-			var packetSpan = packet.AsSpan();
-			BinaryPrimitives.WriteUInt16BigEndian(packetSpan[..2], type);
-			BinaryPrimitives.WriteUInt16BigEndian(packetSpan.Slice(2, 2), length);
-			BinaryPrimitives.WriteUInt32BigEndian(packetSpan.Slice(4, 4), ssrc);
-			packetSpan[8..].Clear();
-		}
 	}
 
 	/// <summary>
@@ -2183,8 +2054,8 @@ public sealed class VoiceConnection : IDisposable
 		this._voiceLogger.VoiceTrace(VoiceEvents.VoiceHandshake, "Discord updated encryption mode - new mode is {EncryptionMode}", this._selectedEncryptionMode);
 		this._voiceLogger.VoiceDebug(VoiceEvents.VoiceHandshake, "[Voice] Selected encryption mode for send: {Mode}", this._selectedEncryptionMode);
 
-		this._keepaliveTokenSource = new();
-		this._keepaliveTask = this.KeepaliveAsync();
+		this._isInitialized = true;
+		this.StartUdpSending();
 
 		// send 3 packets of silence to get things going
 		var nullpcm = new byte[this.AudioFormat.CalculateSampleSize(20)];
@@ -2195,8 +2066,43 @@ public sealed class VoiceConnection : IDisposable
 			await this.EnqueuePacketAsync(new(nullpacketmem, 20, true), CancellationToken.None).ConfigureAwait(false);
 		}
 
-		this._isInitialized = true;
 		this._readyWait.TrySetResult(true);
+	}
+
+	/// <summary>
+	///     Drains the old transport loops before assigning the socket to a new receiver.
+	/// </summary>
+	private async Task WaitForStoppedUdpTasksAsync()
+	{
+		try
+		{
+			await Task.WhenAll(this._receiverTask ?? Task.CompletedTask, this._senderTask ?? Task.CompletedTask,
+				this._keepaliveTask ?? Task.CompletedTask).ConfigureAwait(false);
+		}
+		catch (OperationCanceledException)
+		{ }
+		catch (Exception ex)
+		{
+			this._discord.Logger.LogWarning(VoiceEvents.VoiceReceiveFailure, ex, "Previous UDP transport loop stopped with an error");
+		}
+
+		this._receiverTokenSource?.Dispose();
+		this._senderTokenSource?.Dispose();
+		this._keepaliveTokenSource?.Dispose();
+		this._receiverTokenSource = null;
+		this._senderTokenSource = null;
+		this._keepaliveTokenSource = null;
+	}
+
+	/// <summary>
+	///     Starts the outbound media and keepalive loops once transport crypto is ready.
+	/// </summary>
+	private void StartUdpSending()
+	{
+		this._senderTokenSource = new();
+		this._senderTask = Task.Run(this.VoiceSenderTask, this.SENDER_TOKEN);
+		this._keepaliveTokenSource = new();
+		this._keepaliveTask = this.KeepaliveAsync();
 	}
 
 	/// <summary>
@@ -2243,6 +2149,7 @@ public sealed class VoiceConnection : IDisposable
 				ArgumentNullException.ThrowIfNull(opp);
 				var vsd = opp.ToObject<VoiceSessionDescriptionPayload>()!;
 				this._key = vsd.SecretKey;
+				this._sodium?.Dispose();
 				this._sodium = new(this._key.AsMemory(), this._voiceLogger);
 				// Keep a DAVE coordinator for protocol version 0 as well so this connection can later
 				// upgrade through OP24/OP21 without requiring another session description.
@@ -2267,10 +2174,7 @@ public sealed class VoiceConnection : IDisposable
 							stateChanged: this.OnDaveSessionStateChanged);
 					this._voiceLogger.VoiceDebug(VoiceEvents.DaveHandshake, "[DAVE] Session created for channel {ChannelId}, protocol version {Version}", voiceChannelId, vsd.DaveProtocolVersion);
 
-					var preSeedIds = this._guild.VoiceStates
-						.Where(kv => kv.Value.ChannelId == voiceChannelId && kv.Value.UserId != (this.StateData.UserId ?? 0UL))
-						.Select(kv => kv.Value.UserId);
-					this._daveSession.PreSeedRecognizedUsers(preSeedIds);
+					this._daveSession.HandleClientsConnect(new() { UserIds = [.. this._voiceGatewayMembers] });
 
 					if (vsd.DaveProtocolVersion == 0)
 					{
@@ -2289,7 +2193,11 @@ public sealed class VoiceConnection : IDisposable
 				catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
 				{
 					this._discord.DiagnosticsSink.CaptureException("DisCatSharp.Voice", ex);
+					this._daveSession?.Dispose();
 					this._daveSession = null;
+					if (vsd.DaveProtocolVersion > 0)
+						throw new InvalidOperationException("Discord negotiated DAVE. Install the matching DisCatSharp.Voice.Natives package with libdave 1.3.0.", ex);
+
 					this.PublishDaveStateChanged(DaveConnectionState.NotNegotiated, nameof(HandleDispatch), "libdave unavailable", 0);
 					this._discord.Logger.LogError(VoiceEvents.DaveHandshake,
 						"[DAVE] Native libdave library not found or entry point missing — DAVE disabled for this connection. ({ExType}: {Message})",
@@ -2366,6 +2274,17 @@ public sealed class VoiceConnection : IDisposable
 			case 9: // RESUMED
 				this._voiceLogger.VoiceTrace(VoiceEvents.VoiceDispatch, "Received RESUMED (OP9)");
 				this._heartbeatTask = Task.Run(this.HeartbeatAsync, CancellationToken.None);
+				if (this._sodium is not null && this._readyWait.Task.IsCompletedSuccessfully && !this._isInitialized)
+				{
+					await this.WaitForStoppedUdpTasksAsync().ConfigureAwait(false);
+					this._isInitialized = true;
+					this._receiverTokenSource = new();
+					this._receiverTask = Task.Run(this.UdpReceiverTask, this.RECEIVER_TOKEN);
+					this.StartUdpSending();
+					this._mediaSinkReady = true;
+					await this.ApplyMediaSinkWantsAsync().ConfigureAwait(false);
+				}
+
 				break;
 
 			case 12: // CLIENT_CONNECTED
@@ -2404,6 +2323,7 @@ public sealed class VoiceConnection : IDisposable
 					this._opus.DestroyDecoder(txssrc13?.Decoder);
 				}
 
+				this._voiceGatewayMembers.Remove(ulpd.UserId);
 				this._daveSession?.RemoveUser(ulpd.UserId);
 				if (this._mediaSinkState.RemoveUser(ulpd.UserId))
 					await this.ApplyMediaSinkWantsAsync().ConfigureAwait(false);
@@ -2450,11 +2370,10 @@ public sealed class VoiceConnection : IDisposable
 				this._voiceLogger.VoiceTrace(VoiceEvents.DaveHandshake, "Received DAVE CLIENTS_CONNECT (OP11)");
 				this._voiceLogger.VoiceDebug(VoiceEvents.DaveHandshake, "[DAVE FLOW] OP11 received");
 				this.PublishDaveOpcodeObserved(11, DaveOpcodeDirection.Received, dispatchPayloadLength, sequence: null, isBinary: false);
-				if (opp is not null && this._daveSession is not null)
+				if (opp?.ToObject<VoiceClientsConnectPayload>() is { } ccp)
 				{
-					var ccp = opp.ToObject<VoiceClientsConnectPayload>();
-					if (ccp is not null)
-						this._daveSession.HandleClientsConnect(ccp);
+					this._voiceGatewayMembers.UnionWith(ccp.UserIds);
+					this._daveSession?.HandleClientsConnect(ccp);
 				}
 
 				break;
@@ -2545,8 +2464,6 @@ public sealed class VoiceConnection : IDisposable
 			this._receiverTokenSource?.Cancel();
 			this._keepaliveTokenSource?.Cancel();
 			this._isInitialized = false;
-			this.ClearAudioSenders();
-			this._daveSession?.Reset();
 			this._tokenSource = new();
 			this._voiceWs = this._discord.Configuration.Gateway.WebSocketClientFactory(this._discord.Configuration.Proxy, this._discord.ServiceProvider);
 			this._voiceWs.Disconnected += this.VoiceWS_SocketClosed;

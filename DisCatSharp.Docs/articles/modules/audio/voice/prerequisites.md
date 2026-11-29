@@ -8,20 +8,13 @@ author: DisCatSharp Team
 
 This page covers what you need before using `DisCatSharp.Voice`.
 
-## 1. Install the Voice Package
+## 1. Install the Voice Packages
+
+Reference both packages at the same version, including the same nightly suffix when using a nightly.
 
 ```xml
 <PackageReference Include="DisCatSharp.Voice" Version="10.7.1" />
-```
-
-For normal NuGet usage, `DisCatSharp.Voice.Natives` is included automatically.
-
-If you run from source or manually manage runtime assets, add:
-
-```xml
-<PackageReference Include="DisCatSharp.Voice.Natives" Version="10.7.1">
-  <IncludeAssets>runtime; native; contentfiles</IncludeAssets>
-</PackageReference>
+<PackageReference Include="DisCatSharp.Voice.Natives" Version="10.7.1" />
 ```
 
 ## 2. Enable Required Gateway Intent
@@ -76,7 +69,7 @@ Prebuilt `libdave` binaries in `DisCatSharp.Voice.Natives` are available for:
 | Linux | x64, arm64 |
 | macOS | x64, arm64 |
 
-Keep `DisCatSharp.Voice` and `DisCatSharp.Voice.Natives` on matching versions. If `libdave` is unavailable at runtime, DisCatSharp logs the native-loading failure and cannot participate in DAVE for that connection. The UDP transport can still initialize, but media in a DAVE-required session should not be expected to interoperate correctly.
+The managed bindings for libdave 1.3.0 require a matching native library. Update the managed and native packages together. When Discord negotiates DAVE, a missing or incompatible libdave fails the voice handshake with a dependency error.
 
 ## 5. Voice Configuration Defaults
 

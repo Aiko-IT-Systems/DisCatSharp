@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using DisCatSharp.Voice.Entities.Dave;
 using DisCatSharp.Voice.Enums.Dave;
@@ -304,6 +305,25 @@ public sealed class DaveSessionTests
 	}
 
 	/// <summary>
+	///     Keeps earlier OP 11 members, applies removals, and restores membership after MLS reset.
+	/// </summary>
+	[Fact]
+	public void RecognizedMembershipIsAdditiveAndSurvivesMlsReset()
+	{
+		using var harness = new SessionHarness(protocolVersion: 1);
+		const ulong laterUserId = 45678;
+		harness.Session.HandleClientsConnect(new() { UserIds = [RemoteUserId] });
+		harness.Session.HandleClientsConnect(new() { UserIds = [laterUserId] });
+		harness.Session.PrepareKeyPackage();
+		Assert.Equal(new[] { RemoteUserId, laterUserId }.Order(), harness.Provider.RecognizedUsers.Order());
+
+		harness.Session.RemoveUser(RemoteUserId);
+		harness.Session.Reset();
+		harness.Session.PrepareKeyPackage();
+		Assert.Equal(laterUserId, Assert.Single(harness.Provider.RecognizedUsers));
+	}
+
+	/// <summary>
 	///     Owns a session and recording test doubles used by one regression scenario.
 	/// </summary>
 	private sealed class SessionHarness : IDisposable
@@ -436,8 +456,20 @@ public sealed class DaveSessionTests
 		public byte[] GetKeyPackage()
 			=> [0x26];
 
+		/// <summary>
+		///     Gets the most recent membership passed to the provider.
+		/// </summary>
+		public HashSet<ulong> RecognizedUsers { get; } = [];
+
 		/// <inheritdoc/>
-		public MlsCommitResult ProcessProposals(byte[] proposalsBytes, IReadOnlySet<ulong> recognizedUserIds)
+		public void SetRecognizedUsers(IReadOnlySet<ulong> userIds)
+		{
+			this.RecognizedUsers.Clear();
+			this.RecognizedUsers.UnionWith(userIds);
+		}
+
+		/// <inheritdoc/>
+		public MlsCommitResult ProcessProposals(byte[] proposalsBytes)
 			=> new() { CommitBytes = [0x28] };
 
 		/// <inheritdoc/>
@@ -448,7 +480,7 @@ public sealed class DaveSessionTests
 		}
 
 		/// <inheritdoc/>
-		public bool ProcessWelcome(byte[] welcomeBytes, byte[] ratchetKey, IReadOnlySet<ulong> recognizedUserIds)
+		public bool ProcessWelcome(byte[] welcomeBytes)
 		{
 			this.IsGroupReady = this.WelcomeSucceeds;
 			return this.WelcomeSucceeds;

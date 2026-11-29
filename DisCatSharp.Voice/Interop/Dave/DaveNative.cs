@@ -78,6 +78,18 @@ internal static unsafe class DaveNative
 		out nuint length);
 
 	/// <summary>
+	///     Recognizes a participant for MLS validation on the voice signaling thread.
+	/// </summary>
+	[DllImport(LibName, EntryPoint = "daveSessionAddRecognizedUser", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+	internal static extern void SessionAddRecognizedUser(DaveSessionSafeHandle session, [MarshalAs(UnmanagedType.LPUTF8Str)] string userId);
+
+	/// <summary>
+	///     Removes a departed participant from native MLS validation.
+	/// </summary>
+	[DllImport(LibName, EntryPoint = "daveSessionRemoveRecognizedUser", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+	internal static extern void SessionRemoveRecognizedUser(DaveSessionSafeHandle session, [MarshalAs(UnmanagedType.LPUTF8Str)] string userId);
+
+	/// <summary>
 	///     Processes MLS proposals (binary OP 27) and generates a commit+welcome bundle.
 	///     The output <c>commitWelcome</c> buffer is allocated by libdave and must be freed with <see cref="Free"/>.
 	/// </summary>
@@ -86,8 +98,6 @@ internal static unsafe class DaveNative
 		DaveSessionSafeHandle session,
 		byte* proposals,
 		nuint proposalsLength,
-		byte** userIds,
-		nuint userCount,
 		out byte* commitWelcome,
 		out nuint commitWelcomeLength);
 
@@ -109,9 +119,7 @@ internal static unsafe class DaveNative
 	internal static extern IntPtr SessionProcessWelcome(
 		DaveSessionSafeHandle session,
 		byte* welcome,
-		nuint welcomeLength,
-		byte** userIds,
-		nuint userCount);
+		nuint welcomeLength);
 
 	/// <summary>
 	///     Returns the key ratchet handle for the specified user ID after a commit or welcome has been applied.
@@ -217,7 +225,7 @@ internal static unsafe class DaveNative
 
 	/// <summary>
 	///     Encrypts a single media frame. Returns 0 on success with <paramref name="bytesWritten"/> set to the output length.
-	///     The <paramref name="ssrc"/> is embedded in the SFrame header for sender identification.
+	///     The <paramref name="ssrc"/> selects the codec previously registered with the encryptor.
 	/// </summary>
 	[DllImport(LibName, EntryPoint = "daveEncryptorEncrypt", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
 	internal static extern int EncryptorEncrypt(

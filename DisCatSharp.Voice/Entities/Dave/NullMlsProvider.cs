@@ -31,14 +31,18 @@ internal sealed class NullMlsProvider : IMlsProvider
 	public byte[] GetKeyPackage() => [];
 
 	/// <inheritdoc/>
-	public MlsCommitResult ProcessProposals(byte[] proposalsBytes, IReadOnlySet<ulong> recognizedUserIds)
+	public void SetRecognizedUsers(IReadOnlySet<ulong> userIds)
+	{ }
+
+	/// <inheritdoc/>
+	public MlsCommitResult ProcessProposals(byte[] proposalsBytes)
 		=> new() { CommitBytes = [], WelcomeBytes = null };
 
 	/// <inheritdoc/>
 	public MlsCommitOutcome ProcessCommit(byte[] commitBytes) => default;
 
 	/// <inheritdoc/>
-	public bool ProcessWelcome(byte[] welcomeBytes, byte[] ratchetKey, IReadOnlySet<ulong> recognizedUserIds)
+	public bool ProcessWelcome(byte[] welcomeBytes)
 		=> false;
 
 	/// <inheritdoc/>
