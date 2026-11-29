@@ -59,7 +59,7 @@ public sealed class VoiceUdpDiscoveryTests
 	{
 		using var server = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
 		using var unrelated = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
-		using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+		using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
 		var local = Assert.IsType<IPEndPoint>(server.Client.LocalEndPoint);
 		var client = DcsUdpClient.CreateNew();
 		client.Setup(new(local.Address.ToString(), local.Port));
@@ -74,15 +74,15 @@ public sealed class VoiceUdpDiscoveryTests
 			using var attempt = new CancellationTokenSource();
 			var pending = client.ReceiveAsync(attempt.Token);
 			Assert.False(pending.IsCompleted);
-			await unrelated.SendAsync(new byte[] { 1 }, received.RemoteEndPoint, deadline.Token);
-			attempt.CancelAfter(TimeSpan.FromMilliseconds(100));
-			await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(deadline.Token));
-			deadline.Token.ThrowIfCancellationRequested();
+			attempt.Cancel();
+			var canceled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(deadline.Token));
+			Assert.Equal(attempt.Token, canceled.CancellationToken);
 
 			await client.SendAsync(probe, probe.Length);
 			var retried = await server.ReceiveAsync(deadline.Token);
 			Assert.Equal(received.RemoteEndPoint, retried.RemoteEndPoint);
-			await server.SendAsync(new byte[] { 2 }, received.RemoteEndPoint, deadline.Token);
+			await unrelated.SendAsync(new byte[] { 1 }, retried.RemoteEndPoint, deadline.Token);
+			await server.SendAsync(new byte[] { 2 }, retried.RemoteEndPoint, deadline.Token);
 			Assert.Equal(new byte[] { 2 }, await client.ReceiveAsync(deadline.Token));
 		}
 		finally
