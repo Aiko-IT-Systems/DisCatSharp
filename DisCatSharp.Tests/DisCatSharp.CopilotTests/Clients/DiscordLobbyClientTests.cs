@@ -50,6 +50,19 @@ public sealed class DiscordLobbyClientTests
 		Assert.Equal("Bot", handler.Scheme);
 		Assert.Equal("/api/v10/users/@me/guilds?limit=25&after=11&shard=3", handler.Path);
 	}
+	/// <summary>Checks invite target user IDs use the JSON payload when no CSV stream is supplied.</summary>
+	[Fact]
+	public async Task ChannelInvite_WithTargetUserIdsAndNoCsv_UsesJsonPayload()
+	{
+		using var client = new DiscordClient(new DiscordConfiguration { Token = "test-token" });
+		var handler = new RecordingHandler("{\"code\":\"invite-code\"}");
+		InstallHandler(client.ApiClient.Rest, handler);
+
+		await client.ApiClient.CreateChannelInviteAsync(42, 0, 0, null, null, null, false, true, null, targetUserIds: [123]);
+
+		Assert.Equal("/api/v10/channels/42/invites", handler.Path);
+		Assert.Equal(123UL, (ulong)JObject.Parse(handler.Body!)["target_user_ids"]![0]!);
+	}
 	/// <summary>Checks the bulk request retains primary-entry-point descriptions and handlers.</summary>
 	[Fact]
 	public async Task BulkCommandRequest_PreservesEntryPointDescription()

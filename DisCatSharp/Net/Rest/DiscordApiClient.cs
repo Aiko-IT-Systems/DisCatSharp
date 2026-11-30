@@ -4356,8 +4356,7 @@ public sealed class DiscordApiClient
 	internal async Task<DiscordInvite> CreateChannelInviteAsync(ulong channelId, int maxAge, int maxUses, TargetType? targetType, ulong? targetApplicationId, ulong? targetUser, bool temporary, bool unique, string? reason, IEnumerable<ulong>? roleIds = null, IEnumerable<ulong>? targetUserIds = null, IEnumerable<DiscordUser>? targetUsers = null, Stream? targetUsersFile = null, CancellationToken cancellationToken = default)
 	{
 		var mergedTargetUsers = MergeTargetUserIds(targetUserIds, targetUsers);
-		var targetUsersCsv = CreateTargetUsersFile(targetUsersFile);
-		var disposeTargetUsersCsv = targetUsersFile is null && targetUsersCsv is not null;
+		var targetUsersCsv = targetUsersFile is null ? null : CreateTargetUsersFile(targetUsersFile);
 
 		var pld = new RestChannelInviteCreatePayload
 		{
@@ -4412,18 +4411,6 @@ public sealed class DiscordApiClient
 		{
 			foreach (var role in invite.RolesInternal)
 				role.Discord = this.Discord;
-		}
-
-		if (disposeTargetUsersCsv)
-		{
-			try
-			{
-				targetUsersCsv?.Stream.Dispose();
-			}
-			catch
-			{
-				// ignore
-			}
 		}
 
 		return invite;
