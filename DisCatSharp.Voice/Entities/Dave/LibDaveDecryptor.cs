@@ -34,6 +34,7 @@ internal sealed class LibDaveDecryptor : IDaveDecryptor
 	///     Integer constant passed to libdave to identify audio media frames.
 	/// </summary>
 	private const int DaveMediaTypeAudio = 0;
+	private const int DaveMediaTypeVideo = 1;
 
 	/// <summary>
 	///     Maximum number of overhead bytes the native decryptor may add beyond the ciphertext length.
@@ -89,7 +90,7 @@ internal sealed class LibDaveDecryptor : IDaveDecryptor
 	}
 
 	/// <inheritdoc/>
-	public unsafe bool TryDecrypt(ReadOnlySpan<byte> frame, out byte[] result, out int resultLength)
+	public unsafe bool TryDecrypt(ReadOnlySpan<byte> frame, int mediaType, out byte[] result, out int resultLength)
 	{
 		result = null!;
 		resultLength = 0;
@@ -111,7 +112,7 @@ internal sealed class LibDaveDecryptor : IDaveDecryptor
 				{
 					var rc = DaveNative.DecryptorDecrypt(
 						this._handle,
-						DaveMediaTypeAudio,
+						mediaType is DaveMediaTypeAudio or DaveMediaTypeVideo ? mediaType : throw new ArgumentOutOfRangeException(nameof(mediaType)),
 						pFrame, (nuint)frame.Length,
 						pOut, outCapacity,
 						out var written);

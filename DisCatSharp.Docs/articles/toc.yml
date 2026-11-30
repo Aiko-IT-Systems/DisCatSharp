@@ -87,6 +87,8 @@ items:
                         uid: modules_audio_voice_output
                       - name: Events
                         uid: modules_audio_voice_events
+                      - name: Experimental Video
+                        uid: modules_audio_voice_video
                       - name: Architecture
                         uid: modules_audio_voice_architecture
                       - name: Migration Guide

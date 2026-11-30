@@ -16,6 +16,8 @@ author: DisCatSharp Team
 | `UserJoined` | `VoiceUserJoinEventArgs` | User SSRC/user binding joined |
 | `UserLeft` | `VoiceUserLeaveEventArgs` | User SSRC/user binding left |
 | `VoiceReceived` | `VoiceReceiveEventArgs` | Decoded PCM (and source Opus when available) |
+| `VideoFrameReceived` | `VoiceVideoFrameEventArgs` | Reassembled encoded H.264, H.265, VP8, VP9, or AV1 access units from camera or stream RTC |
+| `StreamPaused` | `VoiceStreamPausedEventArgs` | Discord reports a changed pause state for an owned or watched Go Live stream |
 | `VoicePacketDropped` | `VoicePacketDroppedEventArgs` | Inbound packet drop classification |
 | `DaveStateChanged` | `DaveStateChangedEventArgs` | DAVE control-plane transitions with executing sender status |
 | `DaveOpcodeObserved` | `DaveOpcodeEventArgs` | DAVE opcode send/receive diagnostics |

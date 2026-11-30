@@ -17,9 +17,10 @@ internal interface IDaveEncryptor : IDisposable
 	bool IsActive { get; }
 
 	/// <summary>
-	///     Encrypts an Opus frame. Returns <see langword="false"/> in passthrough mode.
+	///     Encrypts an encoded media frame. Returns <see langword="false"/> in passthrough mode.
 	/// </summary>
-	/// <param name="frame">The raw Opus frame to encrypt.</param>
+	/// <param name="frame">The encoded media frame to encrypt.</param>
+	/// <param name="codec">Codec used to select the native frame transformation.</param>
 	/// <param name="ssrc">
 	///     The RTP SSRC of the local sender (from the voice READY payload).
 	///     Passed directly to <c>daveEncryptorEncrypt</c> so the native encryptor can embed
@@ -36,7 +37,7 @@ internal interface IDaveEncryptor : IDisposable
 	///     after consuming <c>result[0..resultLength]</c>.
 	///     On failure, <paramref name="result"/> is <see cref="Array.Empty{T}"/> and must NOT be returned.
 	/// </remarks>
-	bool TryEncrypt(ReadOnlySpan<byte> frame, uint ssrc, out byte[] result, out int resultLength);
+	bool TryEncrypt(ReadOnlySpan<byte> frame, uint ssrc, Enums.Dave.DaveCodec codec, out byte[] result, out int resultLength);
 
 	/// <summary>
 	///     Atomically changes the executing sender ratchet and passthrough mode.

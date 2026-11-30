@@ -360,6 +360,7 @@ public sealed partial class DiscordClient : BaseDiscordClient
 		this.InternalComponentInteractionCreated = new("INTERNAL_COMPONENT_INTERACTED", EventExecutionLimit, this.EventErrorHandler);
 		this.InternalVoiceStateUpdated = new("INTERNAL_VOICE_STATE_UPDATED", EventExecutionLimit, this.EventErrorHandler);
 		this.InternalVoiceServerUpdated = new("INTERNAL_VOICE_SERVER_UPDATED", EventExecutionLimit, this.EventErrorHandler);
+		this.InternalStreamGatewayEvent = new("INTERNAL_STREAM_GATEWAY_EVENT", EventExecutionLimit, this.EventErrorHandler);
 
 		this.GuildsInternal.Clear();
 		this.EmojisInternal.Clear();

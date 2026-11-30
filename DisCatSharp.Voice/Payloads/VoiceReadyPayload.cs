@@ -39,4 +39,16 @@ internal sealed class VoiceReadyPayload
 	/// </summary>
 	[JsonProperty("heartbeat_interval")]
 	public int HeartbeatInterval { get; set; }
+
+	/// <summary>
+	///     Gets or sets the outbound video layers and assigned SSRCs, when video was offered.
+	/// </summary>
+	[JsonProperty("streams")]
+	public IReadOnlyList<VoiceMediaStreamPayload> Streams { get; set; } = [];
+
+	/// <summary>
+	///     Gets the stable client session ID used to derive a persistent DAVE signing key.
+	/// </summary>
+	[JsonProperty("static_client_session_id")]
+	public string? StaticClientSessionId { get; set; }
 }

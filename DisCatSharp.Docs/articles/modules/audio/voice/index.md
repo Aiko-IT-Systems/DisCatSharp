@@ -215,5 +215,6 @@ connection.EnableDebugLogging = false; // disable again
 - [Receiving Audio](xref:modules_audio_voice_receive)
 - [Audio Output](xref:modules_audio_voice_output)
 - [Voice Events](xref:modules_audio_voice_events)
+- [Experimental Video](xref:modules_audio_voice_video)
 - [Voice Architecture](xref:modules_audio_voice_architecture)
 - [Migration Guide](xref:modules_audio_voice_migration)

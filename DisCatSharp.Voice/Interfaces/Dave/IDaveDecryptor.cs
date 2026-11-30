@@ -15,6 +15,7 @@ internal interface IDaveDecryptor : IDisposable
 	///     Attempts to decrypt a DAVE-encrypted frame.
 	/// </summary>
 	/// <param name="frame">The raw received frame (may or may not carry a DAVE footer).</param>
+	/// <param name="mediaType">DAVE media type: 0 for audio or 1 for video.</param>
 	/// <param name="result">On success, a buffer rented from <see cref="System.Buffers.ArrayPool{T}.Shared"/> containing the decrypted payload.</param>
 	/// <param name="resultLength">Number of valid bytes in <paramref name="result"/>.</param>
 	/// <remarks>
@@ -24,7 +25,7 @@ internal interface IDaveDecryptor : IDisposable
 	///     after consuming <c>result[0..resultLength]</c>.
 	///     On failure, <paramref name="result"/> is <see langword="null"/> and must NOT be returned.
 	/// </remarks>
-	bool TryDecrypt(ReadOnlySpan<byte> frame, out byte[] result, out int resultLength);
+	bool TryDecrypt(ReadOnlySpan<byte> frame, int mediaType, out byte[] result, out int resultLength);
 
 	/// <summary>
 	///     Transitions the receiver to a new epoch and passthrough mode while retaining prior

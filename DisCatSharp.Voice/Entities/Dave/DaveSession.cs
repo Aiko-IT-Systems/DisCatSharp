@@ -18,8 +18,7 @@ namespace DisCatSharp.Voice.Entities.Dave;
 ///         <b>Thread model:</b> gateway-thread methods (<see cref="HandleClientsConnect"/>,
 ///         <see cref="HandleAnnounceCommit"/>, <see cref="HandleWelcome"/>, and all other
 ///         <c>Handle*</c> methods) must only be called from the voice gateway WebSocket thread.
-///         Audio-thread methods (<see cref="TryEncrypt"/>, <see cref="TryDecrypt"/>) are called
-///         from the media send/receive threads.
+///         Media-thread encryption and decryption methods are called from the media send/receive threads.
 ///     </para>
 ///     <para>
 ///         <b>Thread safety of <c>_decryptors</c>:</b> the field is declared <see langword="volatile"/>
@@ -382,6 +381,18 @@ internal sealed class DaveSession : IDisposable
 	/// <param name="result">On success, the encrypted frame bytes.</param>
 	/// <param name="resultLength">Number of valid bytes in <paramref name="result"/>.</param>
 	public bool TryEncrypt(ReadOnlySpan<byte> frame, uint ssrc, out byte[] result, out int resultLength)
+		=> this.TryEncrypt(frame, ssrc, DaveCodec.Opus, out result, out resultLength);
+
+	/// <summary>
+	///     Encrypts an outbound encoded media frame for the supplied codec.
+	/// </summary>
+	/// <param name="frame">Encoded media frame bytes.</param>
+	/// <param name="ssrc">The local media stream SSRC.</param>
+	/// <param name="codec">The codec used by the stream.</param>
+	/// <param name="result">Encrypted frame bytes when successful.</param>
+	/// <param name="resultLength">Number of valid bytes in <paramref name="result"/>.</param>
+	/// <returns>Whether the frame was encrypted.</returns>
+	public bool TryEncrypt(ReadOnlySpan<byte> frame, uint ssrc, DaveCodec codec, out byte[] result, out int resultLength)
 	{
 		if (!this.IsActive)
 		{
@@ -390,7 +401,7 @@ internal sealed class DaveSession : IDisposable
 			return false;
 		}
 
-		return this._encryptor.TryEncrypt(frame, ssrc, out result, out resultLength);
+		return this._encryptor.TryEncrypt(frame, ssrc, codec, out result, out resultLength);
 	}
 
 	/// <summary>
@@ -404,6 +415,18 @@ internal sealed class DaveSession : IDisposable
 	///     <c>lock(_sync)</c>.
 	/// </remarks>
 	public bool TryDecrypt(ulong userId, ReadOnlySpan<byte> frame, out byte[] result, out int resultLength)
+		=> this.TryDecrypt(userId, frame, 0, out result, out resultLength);
+
+	/// <summary>
+	///     Decrypts an inbound media frame for the specified user and media type.
+	/// </summary>
+	/// <param name="userId">The remote media sender.</param>
+	/// <param name="frame">The encrypted frame bytes.</param>
+	/// <param name="mediaType">DAVE media type: 0 for audio or 1 for video.</param>
+	/// <param name="result">Decrypted frame bytes when successful.</param>
+	/// <param name="resultLength">Number of valid bytes in <paramref name="result"/>.</param>
+	/// <returns>Whether the frame was decrypted.</returns>
+	public bool TryDecrypt(ulong userId, ReadOnlySpan<byte> frame, int mediaType, out byte[] result, out int resultLength)
 	{
 		var snapshot = this._decryptors; // single volatile read — safe on audio thread
 		if (!snapshot.TryGetValue(userId, out var dec))
@@ -413,7 +436,7 @@ internal sealed class DaveSession : IDisposable
 			return false;
 		}
 
-		return dec.TryDecrypt(frame, out result, out resultLength);
+		return dec.TryDecrypt(frame, mediaType, out result, out resultLength);
 	}
 
 	/// <summary>

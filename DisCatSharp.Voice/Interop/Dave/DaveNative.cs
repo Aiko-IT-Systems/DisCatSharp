@@ -16,6 +16,67 @@ internal static unsafe class DaveNative
 {
 	private const string LibName = "libdave";
 
+	/// <summary>
+	///     Gets the persisted DAVE public key and self-signature from a native libdave build with persistent keys enabled.
+	/// </summary>
+	/// <param name="staticClientSessionId">Stable client session ID from voice READY.</param>
+	/// <param name="signatureVersion">Persistent signature protocol version.</param>
+	/// <param name="publicKey">The X9.62 public key bytes.</param>
+	/// <param name="signature">The DAVE self-signature bytes.</param>
+	/// <returns>Whether the native library returned a key and signature.</returns>
+	/// <remarks>Returned native buffers are copied and released before returning.</remarks>
+	internal static bool TryGetPersistedPublicKey(string staticClientSessionId, byte signatureVersion, out byte[] publicKey, out byte[] signature)
+	{
+		publicKey = [];
+		signature = [];
+		byte* publicKeyPointer = null;
+		byte* signaturePointer = null;
+		try
+		{
+			if (!GetPersistedPublicKeyNative(staticClientSessionId, signatureVersion,
+				out publicKeyPointer, out var publicKeyLength, out signaturePointer, out var signatureLength))
+				return false;
+
+			publicKey = new byte[checked((int)publicKeyLength)];
+			signature = new byte[checked((int)signatureLength)];
+			Marshal.Copy((IntPtr)publicKeyPointer, publicKey, 0, publicKey.Length);
+			Marshal.Copy((IntPtr)signaturePointer, signature, 0, signature.Length);
+			return publicKey.Length > 0 && signature.Length > 0;
+		}
+		finally
+		{
+			if (publicKeyPointer != null)
+				Free((IntPtr)publicKeyPointer);
+			if (signaturePointer != null)
+				Free((IntPtr)signaturePointer);
+		}
+	}
+
+	/// <summary>
+	///     Deletes a persisted DAVE signing key from the native key store.
+	/// </summary>
+	/// <param name="staticClientSessionId">Stable client session ID from voice READY.</param>
+	/// <param name="signatureVersion">Persistent signature protocol version.</param>
+	/// <returns>Whether a persisted key was deleted.</returns>
+	internal static bool TryRemovePersistedKey(string staticClientSessionId, byte signatureVersion)
+		=> RemovePersistedKeyNative(staticClientSessionId, signatureVersion);
+
+	[DllImport(LibName, EntryPoint = "daveGetPersistedPublicKey", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+	[return: MarshalAs(UnmanagedType.I1)]
+	private static extern bool GetPersistedPublicKeyNative(
+		[MarshalAs(UnmanagedType.LPUTF8Str)] string staticClientSessionId,
+		byte signatureVersion,
+		out byte* publicKey,
+		out nuint publicKeyLength,
+		out byte* signature,
+		out nuint signatureLength);
+
+	[DllImport(LibName, EntryPoint = "daveDeletePersistedKeyPair", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+	[return: MarshalAs(UnmanagedType.I1)]
+	private static extern bool RemovePersistedKeyNative(
+		[MarshalAs(UnmanagedType.LPUTF8Str)] string staticClientSessionId,
+		byte signatureVersion);
+
 	// -------------------------------------------------------------------------
 	// Session
 	// -------------------------------------------------------------------------

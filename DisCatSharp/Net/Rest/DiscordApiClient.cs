@@ -641,6 +641,26 @@ public sealed class DiscordApiClient
 		return regions;
 	}
 
+	/// <summary>
+	///     Registers the persistent DAVE public key for the current static voice client session.
+	/// </summary>
+	/// <param name="publicKey">Base64 encoded X9.62 public key bytes.</param>
+	/// <param name="signature">Base64 encoded DAVE self-signature bytes.</param>
+	/// <param name="cancellationToken">A token to cancel the request.</param>
+	internal async Task UploadVoicePublicKeyAsync(string publicKey, string signature, CancellationToken cancellationToken = default)
+	{
+		var route = $"{Endpoints.VOICE}/public-keys";
+		var bucket = this.Rest.GetBucket(RestRequestMethod.PUT, route, new { }, out var path);
+		var url = Utilities.GetApiUriFor(path, this.Discord.Configuration);
+		var payload = JsonConvert.SerializeObject(new
+		{
+			key_version = 1,
+			public_key = $"data:application/octet-stream;base64,{publicKey}",
+			signature = $"data:application/octet-stream;base64,{signature}"
+		});
+		await this.DoRequestAsync(this.Discord, bucket, url, RestRequestMethod.PUT, route, payload: payload, cancellationToken: cancellationToken).ConfigureAwait(false);
+	}
+
 	#endregion
 
 	// begin todo

@@ -118,6 +118,7 @@ internal sealed class DaveEncryptor : IDaveEncryptor
 	///     Encrypts an Opus frame for the DAVE protocol.
 	/// </summary>
 	/// <param name="frame">The raw Opus frame to encrypt.</param>
+	/// <param name="codec">Codec used to select the DAVE frame transformation.</param>
 	/// <param name="ssrc">
 	///     The RTP SSRC of the local sender.  Not used by the managed cipher path (which does not
 	///     embed SFrame-style sender metadata), but required for interface uniformity with the
@@ -135,9 +136,11 @@ internal sealed class DaveEncryptor : IDaveEncryptor
 	///     <see langword="false"/> when the caller should transmit the original <paramref name="frame"/> unchanged
 	///     (passthrough mode, signal frame, or no ratchet installed).
 	/// </returns>
-	public bool TryEncrypt(ReadOnlySpan<byte> frame, uint ssrc, out byte[] result, out int resultLength)
+	public bool TryEncrypt(ReadOnlySpan<byte> frame, uint ssrc, DaveCodec codec, out byte[] result, out int resultLength)
 	{
 		_ = ssrc; // not used by the managed cipher path; present for IDaveEncryptor interface uniformity
+		if (codec is not DaveCodec.Opus)
+			throw new NotSupportedException("The managed DAVE encryptor only supports Opus audio frames.");
 		result = null!;
 		resultLength = 0;
 

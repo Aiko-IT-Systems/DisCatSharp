@@ -51,6 +51,15 @@ items:
   - uid: DisCatSharp.Voice.Entities.VoiceTransmitSink
     name: VoiceTransmitSink
     type: Class
+  - uid: DisCatSharp.Voice.Entities.VoiceVideoCodecConfiguration
+    name: VoiceVideoCodecConfiguration
+    type: Class
+  - uid: DisCatSharp.Voice.Entities.VoiceVideoResolution
+    name: VoiceVideoResolution
+    type: Class
+  - uid: DisCatSharp.Voice.Entities.VoiceVideoStreamConfiguration
+    name: VoiceVideoStreamConfiguration
+    type: Class
 - uid: DisCatSharp.Voice.Enums
   name: DisCatSharp.Voice.Enums
   type: Namespace
@@ -108,11 +117,17 @@ items:
   - uid: DisCatSharp.Voice.EventArgs.VoiceReceiveEventArgs
     name: VoiceReceiveEventArgs
     type: Class
+  - uid: DisCatSharp.Voice.EventArgs.VoiceStreamPausedEventArgs
+    name: VoiceStreamPausedEventArgs
+    type: Class
   - uid: DisCatSharp.Voice.EventArgs.VoiceUserJoinEventArgs
     name: VoiceUserJoinEventArgs
     type: Class
   - uid: DisCatSharp.Voice.EventArgs.VoiceUserLeaveEventArgs
     name: VoiceUserLeaveEventArgs
+    type: Class
+  - uid: DisCatSharp.Voice.EventArgs.VoiceVideoFrameEventArgs
+    name: VoiceVideoFrameEventArgs
     type: Class
 - uid: DisCatSharp.Voice.Interfaces
   name: DisCatSharp.Voice.Interfaces

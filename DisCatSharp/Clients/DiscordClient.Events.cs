@@ -1527,6 +1527,11 @@ public sealed partial class DiscordClient
 	/// </summary>
 	internal AsyncEvent<DiscordClient, VoiceServerUpdateEventArgs> InternalVoiceServerUpdated;
 
+	/// <summary>
+	///     Internal event raised for stream create, server update, update, and delete Gateway dispatches.
+	/// </summary>
+	internal AsyncEvent<DiscordClient, InternalStreamGatewayEventArgs> InternalStreamGatewayEvent;
+
 	#endregion
 
 	#region Error Handling

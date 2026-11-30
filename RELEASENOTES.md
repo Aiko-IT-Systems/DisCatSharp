@@ -1,5 +1,8 @@
 DisCatSharp Release Notes
 
+	- Added experimental H.264 voice video send and receive support, including camera simulcast signaling, encoded-frame events, and separate Go Live stream RTC connections.
+	- Expanded experimental voice video to H.265, VP8, VP9, and AV1 packetization, with bounded RTP reordering, Generic NACK feedback, RTX repair, and audio/video RTCP Sender Reports.
+	- Added opt-in persistent DAVE signing-key registration and local key removal for matching experimental libdave builds, plus Go Live stream pause/resume controls.
 	- Scheduled REST and gateway request continuations asynchronously so callers cannot resume inline on their worker loops.
 	- Fixed voice-state updates failing in some time zones when an uncached member has no join timestamp.
 	- Added system channel flags for suppressing gaming leaderboard, guild space whiteboard, and guild space music notifications.
@@ -152,6 +155,8 @@ DisCatSharp.Lavalink Release Notes
     - Migrated to internal extension events for reliable, ordered event delivery from the dispatch pipeline.
 
 DisCatSharp.Voice Release Notes
+
+    - Added experimental camera and Go Live video support for pre-encoded H.264, H.265, VP8, VP9, and AV1 frames, with transport encryption, DAVE, bounded RTP reordering, Generic NACK feedback, RTX repair, and audio/video RTCP Sender Reports. Added opt-in persistent DAVE signing keys for the local Windows x64 native build. Pixel capture, encoding, and decoding remain application-owned; other native assets still need the persistent-key build.
 
     - Scheduled voice setup and playback completion waiters asynchronously to keep their continuations off the gateway and audio loops.
     - Fixed voice handshake failures deadlocking on WebSocket cleanup.

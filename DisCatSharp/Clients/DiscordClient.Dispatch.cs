@@ -789,6 +789,13 @@ public sealed partial class DiscordClient
 				await this.OnVoiceChannelEffectSendEventAsync(gid, cid, uid, dat);
 				break;
 
+			case "stream_create":
+			case "stream_server_update":
+			case "stream_update":
+			case "stream_delete":
+				await this.InternalStreamGatewayEvent.InvokeAsync(this, new(payload.EventName.ToLowerInvariant(), dat)).ConfigureAwait(false);
+				break;
+
 			#endregion
 
 			#region Interaction/Integration/Application

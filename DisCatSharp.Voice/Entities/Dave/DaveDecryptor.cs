@@ -103,6 +103,7 @@ internal sealed class DaveDecryptor : IDaveDecryptor
 	///     Attempts to decrypt a DAVE-encrypted frame.
 	/// </summary>
 	/// <param name="frame">The raw received frame (may or may not carry a DAVE footer).</param>
+	/// <param name="mediaType">DAVE media type. The managed implementation supports audio only.</param>
 	/// <param name="result">
 	///     On success, a buffer rented from <see cref="System.Buffers.ArrayPool{T}.Shared"/> whose first <paramref name="resultLength"/>
 	///     bytes contain the decrypted (or passthrough) payload.
@@ -115,8 +116,10 @@ internal sealed class DaveDecryptor : IDaveDecryptor
 	///     <see langword="false"/> when the frame is rejected (no DAVE footer outside the passthrough
 	///     window, or decryption failed with all available managers).
 	/// </returns>
-	public bool TryDecrypt(ReadOnlySpan<byte> frame, out byte[] result, out int resultLength)
+	public bool TryDecrypt(ReadOnlySpan<byte> frame, int mediaType, out byte[] result, out int resultLength)
 	{
+		if (mediaType != 0)
+			throw new NotSupportedException("The managed DAVE decryptor only supports audio frames.");
 		result = null!;
 		resultLength = 0;
 

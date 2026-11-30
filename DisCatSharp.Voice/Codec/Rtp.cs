@@ -111,18 +111,27 @@ internal class Rtp : IDisposable
 	{
 		headerLength = 0;
 		extensionLength = 0;
-		if (packet.Length < HEADER_SIZE)
+		if (packet.Length < HEADER_SIZE || (packet[0] & 0xC0) != 0x80)
 			return false;
 
 		var csrcEnd = HEADER_SIZE + (packet[0] & 0x0F) * 4;
 		var hasExtension = (packet[0] & 0x10) != 0;
-		headerLength = csrcEnd + (hasExtension ? 4 : 0);
-
-		if (packet.Length <= headerLength + Sodium.AES_GCM_TAG_SIZE + Sodium.AEAD_NONCE_SUFFIX_SIZE)
+		if (csrcEnd > packet.Length)
 			return false;
 
+		headerLength = csrcEnd;
 		if (hasExtension)
+		{
+			if (packet.Length < csrcEnd + 4 || BinaryPrimitives.ReadUInt16BigEndian(packet[csrcEnd..]) != 0xBEDE)
+				return false;
+
 			extensionLength = BinaryPrimitives.ReadUInt16BigEndian(packet[(csrcEnd + 2)..]) * 4;
+			headerLength += 4;
+		}
+
+		var protectedLength = packet.Length - headerLength - Sodium.AES_GCM_TAG_SIZE - Sodium.AEAD_NONCE_SUFFIX_SIZE;
+		if (protectedLength <= extensionLength)
+			return false;
 
 		return true;
 	}

@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 using Newtonsoft.Json;
 
 namespace DisCatSharp.Voice.Payloads;
@@ -30,6 +32,22 @@ internal sealed class VoiceIdentifyPayload
 	/// </summary>
 	[JsonProperty("token")]
 	public string Token { get; set; }
+
+	/// <summary>
+	///     Gets or sets whether this voice session offers video media.
+	/// </summary>
+	[JsonProperty("video", NullValueHandling = NullValueHandling.Ignore)]
+	public bool? Video { get; set; }
+
+	/// <summary>
+	///     Gets or sets the outbound video layers offered when identifying a video-capable session.
+	/// </summary>
+	[JsonProperty("streams", NullValueHandling = NullValueHandling.Ignore)]
+	public IReadOnlyList<VoiceMediaStreamPayload>? Streams { get; set; }
+
+	/// <summary>Gets or sets the RTC channel identifier for voice gateway v9 and later.</summary>
+	[JsonProperty("channel_id", NullValueHandling = NullValueHandling.Ignore)]
+	public ulong? ChannelId { get; set; }
 
 	/// <summary>
 	///     Gets or sets the maximum DAVE protocol version this client supports.

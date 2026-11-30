@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Channels;
@@ -28,6 +29,7 @@ using DisCatSharp.Voice.Enums.Interop;
 using DisCatSharp.Voice.EventArgs;
 using DisCatSharp.Voice.Interfaces;
 using DisCatSharp.Voice.Logging;
+using DisCatSharp.Voice.Interop.Dave;
 using DisCatSharp.Voice.Payloads;
 
 using Microsoft.Extensions.Logging;
@@ -50,6 +52,48 @@ public sealed class VoiceConnection : IDisposable
 	private readonly VoiceConfiguration _configuration;
 
 	/// <summary>
+	///     Server-assigned local camera SSRCs indexed by the offered simulcast RID.
+	/// </summary>
+	private readonly Dictionary<string, VoiceMediaStreamPayload> _localVideoStreams = new(StringComparer.Ordinal);
+
+	/// <summary>
+	///     Simulcast RIDs currently announced as active to the voice gateway.
+	/// </summary>
+	private readonly HashSet<string> _activeVideoRids = new(StringComparer.Ordinal);
+
+	/// <summary>Video layers that were active before the owner paused the stream.</summary>
+	private HashSet<string>? _videoRidsBeforeStreamPause;
+
+	/// <summary>Protects local video layer state shared by the send and gateway paths.</summary>
+	private readonly Lock _videoStateLock = new();
+	private readonly Dictionary<string, VideoRtpSendState> _videoRtpStates = new(StringComparer.Ordinal);
+	private readonly SemaphoreSlim _videoSendSemaphore = new(1, 1);
+
+	/// <summary>Serializes video-state Gateway updates so layer snapshots cannot overtake each other.</summary>
+	private readonly SemaphoreSlim _videoStateSendSemaphore = new(1, 1);
+
+	/// <summary>
+	///     Remote primary and retransmission SSRCs mapped to their video owner.
+	/// </summary>
+	private readonly ConcurrentDictionary<uint, ulong> _remoteVideoStreams = new();
+
+	/// <summary>
+	///     Maps remote RTX SSRCs to their primary video SSRCs.
+	/// </summary>
+	private readonly ConcurrentDictionary<uint, uint> _remoteVideoRtxStreams = new();
+
+	private readonly ConcurrentDictionary<uint, H264RtpDepacketizer> _videoDepacketizers = new();
+	private readonly ConcurrentDictionary<uint, Vp8RtpDepacketizer> _vp8Depacketizers = new();
+	private readonly ConcurrentDictionary<uint, Vp9RtpDepacketizer> _vp9Depacketizers = new();
+	private readonly ConcurrentDictionary<uint, H265RtpDepacketizer> _h265Depacketizers = new();
+	private readonly ConcurrentDictionary<uint, Av1RtpDepacketizer> _av1Depacketizers = new();
+
+	/// <summary>
+	///     Reorders authenticated packets per remote camera SSRC before codec depacketization.
+	/// </summary>
+	private readonly ConcurrentDictionary<uint, VideoRtpReceiveState> _videoRtpReceiveStates = new();
+
+	/// <summary>
 	///     Gets the discord.
 	/// </summary>
 	private readonly DiscordClient _discord;
@@ -59,6 +103,7 @@ public sealed class VoiceConnection : IDisposable
 	///     Gets the guild.
 	/// </summary>
 	private readonly DiscordGuild _guild;
+	private readonly VoiceStreamContext? _streamContext;
 
 	/// <summary>
 	///     Gets the keepalive timestamps.
@@ -112,6 +157,10 @@ public sealed class VoiceConnection : IDisposable
 	private readonly AsyncEvent<VoiceConnection, UserSpeakingEventArgs> _userSpeaking;
 
 	private readonly AsyncEvent<VoiceConnection, VoiceReceiveEventArgs> _voiceReceived;
+	private readonly AsyncEvent<VoiceConnection, VoiceVideoFrameEventArgs> _videoFrameReceived;
+
+	/// <summary>Notifies listeners when Discord changes this stream's paused state.</summary>
+	private readonly AsyncEvent<VoiceConnection, VoiceStreamPausedEventArgs> _streamPaused;
 
 	private readonly AsyncEvent<VoiceConnection, VoicePacketDroppedEventArgs> _voicePacketDropped;
 
@@ -204,7 +253,13 @@ public sealed class VoiceConnection : IDisposable
 	/// <summary>
 	///     Gets or sets the nonce.
 	/// </summary>
-	private uint _nonce;
+	private int _nonce;
+	private int _videoTransportSequence;
+
+	/// <summary>Whether Discord most recently reported this stream as paused.</summary>
+	private int _streamPausedState;
+	private string? _negotiatedVideoCodec;
+	private string? _staticClientSessionId;
 
 	/// <summary>
 	///     One-shot diagnostic flag: log AEAD receive parameters for the first incoming packet to aid debugging.
@@ -331,6 +386,10 @@ public sealed class VoiceConnection : IDisposable
 	///     Gets or sets the s s r c.
 	/// </summary>
 	private uint _ssrc;
+	/// <summary>Number of outbound audio RTP packets sent in the current voice session.</summary>
+	private long _audioSenderPacketCount;
+	/// <summary>Number of outbound audio RTP media octets sent in the current voice session.</summary>
+	private long _audioSenderOctetCount;
 
 	/// <summary>
 	///     Gets or sets the timestamp.
@@ -368,11 +427,13 @@ public sealed class VoiceConnection : IDisposable
 	/// <param name="config">Voice connection configuration.</param>
 	/// <param name="server">Initial voice server payload.</param>
 	/// <param name="state">Initial voice state payload for this client user.</param>
-	internal VoiceConnection(DiscordClient client, DiscordGuild guild, DiscordChannel channel, VoiceConfiguration config, VoiceServerUpdatePayload server, VoiceStateUpdatePayload state)
+	/// <param name="streamContext">Separate RTC identifiers for a Gateway stream connection, when applicable.</param>
+	internal VoiceConnection(DiscordClient client, DiscordGuild guild, DiscordChannel channel, VoiceConfiguration config, VoiceServerUpdatePayload server, VoiceStateUpdatePayload state, VoiceStreamContext? streamContext = null)
 	{
 		this._discord = client;
 		this._voiceLogger = new VoiceScopedLogger(this._discord.Logger);
 		this._guild = guild;
+		this._streamContext = streamContext;
 		this.TargetChannel = channel;
 		this._transmittingSsrCs = new();
 
@@ -380,6 +441,8 @@ public sealed class VoiceConnection : IDisposable
 		this._userJoined = new("VOICE_USER_JOINED", TimeSpan.Zero, this._discord.EventErrorHandler);
 		this._userLeft = new("VOICE_USER_LEFT", TimeSpan.Zero, this._discord.EventErrorHandler);
 		this._voiceReceived = new("VOICE_VOICE_RECEIVED", TimeSpan.Zero, this._discord.EventErrorHandler);
+		this._videoFrameReceived = new("VOICE_VIDEO_FRAME_RECEIVED", TimeSpan.Zero, this._discord.EventErrorHandler);
+		this._streamPaused = new("VOICE_STREAM_PAUSED", TimeSpan.Zero, this._discord.EventErrorHandler);
 		this._voicePacketDropped = new("VOICE_PACKET_DROPPED", TimeSpan.Zero, this._discord.EventErrorHandler);
 		this._mediaSinkWantsReceived = new("VOICE_MEDIA_SINK_WANTS_RECEIVED", TimeSpan.Zero, this._discord.EventErrorHandler);
 		this._voiceBackendVersionReceived = new("VOICE_BACKEND_VERSION_RECEIVED", TimeSpan.Zero, this._discord.EventErrorHandler);
@@ -390,7 +453,7 @@ public sealed class VoiceConnection : IDisposable
 		this._tokenSource = new();
 
 		this._configuration = config;
-		this._mediaSinkState = new(this._configuration.MediaSinkPolicy, this._configuration.EnableIncoming);
+		this._mediaSinkState = new(this._configuration.MediaSinkPolicy, this._configuration.EnableIncoming || this._configuration.EnableVideo);
 		VoiceRuntimeLogging.SetEnableDebugLogs(this._voiceLogger, this._configuration.EnableDebugLogging);
 		this._isInitialized = false;
 		this._isDisposed = false;
@@ -516,6 +579,13 @@ public sealed class VoiceConnection : IDisposable
 	/// </summary>
 	public DiscordChannel TargetChannel { get; internal set; }
 
+	/// <summary>Gets whether this RTC connection is currently paused as reported by Discord.</summary>
+	/// <remarks>This is available for Go Live stream connections and is updated by the Gateway <c>stream_update</c> event.</remarks>
+	public bool IsStreamPaused => Volatile.Read(ref this._streamPausedState) != 0;
+
+	/// <summary>Gets the stream identifiers when this connection belongs to a separate Go Live RTC session.</summary>
+	internal VoiceStreamContext? StreamContext => this._streamContext;
+
 	/// <summary>
 	///     Gets whether DAVE protocol coordination is available for this voice connection, including
 	///     negotiated protocol version 0 passthrough sessions that may later upgrade.
@@ -594,6 +664,34 @@ public sealed class VoiceConnection : IDisposable
 	}
 
 	/// <summary>
+	///     Removes this connection's persisted DAVE signing key from the native key store.
+	/// </summary>
+	/// <returns><see langword="true"/> if a stored key was removed; otherwise, <see langword="false"/>.</returns>
+	/// <remarks>
+	///     Disconnect this voice connection before removing its key. The voice READY payload must have supplied a static
+	///     client session ID, and the loaded libdave must expose the persistent-key deletion API. This operation only
+	///     deletes the local signing key; it does not unregister the public key from Discord.
+	/// </remarks>
+	/// <exception cref="InvalidOperationException">The connection is not disconnected, has no static client session ID, or the native library lacks persistent-key support.</exception>
+	public bool RemovePersistentDaveKey()
+	{
+		if (!this._isDisposed)
+			throw new InvalidOperationException("Disconnect this voice connection before removing its persistent DAVE key.");
+
+		if (string.IsNullOrWhiteSpace(this._staticClientSessionId))
+			throw new InvalidOperationException("The voice READY payload did not provide a static client session ID for this connection.");
+
+		try
+		{
+			return DaveNative.TryRemovePersistedKey(this._staticClientSessionId, 1);
+		}
+		catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+		{
+			throw new InvalidOperationException("The loaded libdave does not support removing persistent DAVE keys. Install the matching experimental native build.", ex);
+		}
+	}
+
+	/// <summary>
 	///     Requests informational backend version details from Discord's voice server.
 	/// </summary>
 	/// <returns>A task representing the request send operation. The response is delivered through <see cref="VoiceBackendVersionReceived" />.</returns>
@@ -663,6 +761,7 @@ public sealed class VoiceConnection : IDisposable
 			this._rtp = null;
 			this._reconnectSemaphore.Dispose();
 			this._mediaSinkSendSemaphore.Dispose();
+			this._videoStateSendSemaphore.Dispose();
 		}
 		catch (Exception ex)
 		{
@@ -711,12 +810,45 @@ public sealed class VoiceConnection : IDisposable
 	}
 
 	/// <summary>
+	///     Occurs when an encoded video access unit has been received, reassembled from RTP, and decrypted when DAVE is active.
+	/// </summary>
+	public event AsyncEventHandler<VoiceConnection, VoiceVideoFrameEventArgs> VideoFrameReceived
+	{
+		add => this._videoFrameReceived.Register(value);
+		remove => this._videoFrameReceived.Unregister(value);
+	}
+
+	/// <summary>Occurs when Discord reports a changed paused state for this stream.</summary>
+	public event AsyncEventHandler<VoiceConnection, VoiceStreamPausedEventArgs> StreamPaused
+	{
+		add => this._streamPaused.Register(value);
+		remove => this._streamPaused.Unregister(value);
+	}
+
+	/// <summary>
 	///     Triggered whenever an inbound voice packet is dropped.
 	/// </summary>
 	public event AsyncEventHandler<VoiceConnection, VoicePacketDroppedEventArgs> VoicePacketDropped
 	{
 		add => this._voicePacketDropped.Register(value);
 		remove => this._voicePacketDropped.Unregister(value);
+	}
+
+	/// <summary>Updates the stream pause state from a Gateway stream object without raising an event.</summary>
+	/// <param name="paused">The state reported by Discord.</param>
+	internal void SetStreamPauseState(bool paused)
+		=> Volatile.Write(ref this._streamPausedState, paused ? 1 : 0);
+
+	/// <summary>Updates the stream pause state and notifies listeners when it changed.</summary>
+	/// <param name="paused">The state reported by Discord.</param>
+	/// <returns>A task representing event dispatch.</returns>
+	internal Task SetStreamPauseStateAsync(bool paused)
+	{
+		var next = paused ? 1 : 0;
+		if (Interlocked.Exchange(ref this._streamPausedState, next) == next)
+			return Task.CompletedTask;
+
+		return this._streamPaused.InvokeAsync(this, new(this._discord.ServiceProvider) { IsPaused = paused });
 	}
 
 	/// <summary>
@@ -921,6 +1053,16 @@ public sealed class VoiceConnection : IDisposable
 	}
 
 	/// <summary>
+	///     Closes the current stream RTC WebSocket while suppressing automatic reconnect during server reallocation.
+	/// </summary>
+	/// <returns>A task representing the server migration disconnect.</returns>
+	internal Task DisconnectForStreamServerReallocationAsync()
+	{
+		this.Resume = false;
+		return this._voiceWs.DisconnectAsync();
+	}
+
+	/// <summary>
 	///     Sends either IDENTIFY (OP0) or RESUME (OP7) on the voice WebSocket.
 	/// </summary>
 	/// <returns>A Task.</returns>
@@ -941,10 +1083,25 @@ public sealed class VoiceConnection : IDisposable
 			vdp.Payload = new VoiceIdentifyPayload
 			{
 				ServerId = this.ServerData.GuildId,
+				ChannelId = this._streamContext?.RtcChannelId,
 				UserId = this.StateData.UserId.Value,
 				SessionId = this.StateData.SessionId,
 				Token = this.ServerData.Token,
-				MaxDaveProtocolVersion = this._configuration.MaxDaveProtocolVersion
+				MaxDaveProtocolVersion = this._configuration.MaxDaveProtocolVersion,
+				Video = this._configuration.EnableVideo || this._configuration.VideoStreams.Count > 0 ? true : null,
+				Streams = this._configuration.VideoStreams.Count > 0
+					? this._configuration.VideoStreams.Select(stream => new VoiceMediaStreamPayload
+					{
+						Type = this._streamContext is null ? "video" : "screen",
+						Rid = stream.Rid,
+						Quality = stream.Quality,
+						MaxFramerate = stream.MaxFramerate,
+						MaxBitrate = stream.MaxBitrate,
+						MaxResolution = stream.MaxResolution is { } resolution
+							? new() { Type = "fixed", Width = resolution.Width, Height = resolution.Height }
+							: null
+					}).ToArray()
+					: null
 				// seq_ack is NOT included in Identify (OP0)
 			};
 			this.Resume = true;
@@ -1087,7 +1244,7 @@ public sealed class VoiceConnection : IDisposable
 			// Discord appends the counter in little-endian byte order (confirmed via live packet capture:
 			// counter value 2 arrives as [02 00 00 00], not [00 00 00 02]).
 			Span<byte> nonceCounter4 = stackalloc byte[Sodium.AEAD_NONCE_SUFFIX_SIZE];
-			BinaryPrimitives.WriteUInt32LittleEndian(nonceCounter4, this._nonce++);
+			BinaryPrimitives.WriteUInt32LittleEndian(nonceCounter4, this.GetNextNonce());
 
 			// Ciphertext overwrites the opus region in-place (same length as plaintext).
 			var ciphertextDest = packet.Slice(sendHeaderLength, opus.Length);
@@ -1150,7 +1307,7 @@ public sealed class VoiceConnection : IDisposable
 				break;
 
 			case SodiumEncryptionMode.XSalsa20Poly1305Lite:
-				this._sodium.GenerateNonce(this._nonce++, nonce);
+				this._sodium.GenerateNonce(this.GetNextNonce(), nonce);
 				break;
 
 			default:
@@ -1260,7 +1417,7 @@ public sealed class VoiceConnection : IDisposable
 			var sendHeaderLength = Rtp.HEADER_SIZE;
 
 			Span<byte> nonceCounter4 = stackalloc byte[Sodium.AEAD_NONCE_SUFFIX_SIZE];
-			BinaryPrimitives.WriteUInt32LittleEndian(nonceCounter4, this._nonce++);
+			BinaryPrimitives.WriteUInt32LittleEndian(nonceCounter4, this.GetNextNonce());
 
 			var ciphertextDest = packet.Slice(sendHeaderLength, opus.Length);
 
@@ -1316,7 +1473,7 @@ public sealed class VoiceConnection : IDisposable
 				break;
 
 			case SodiumEncryptionMode.XSalsa20Poly1305Lite:
-				this._sodium.GenerateNonce(this._nonce++, nonce);
+				this._sodium.GenerateNonce(this.GetNextNonce(), nonce);
 				break;
 
 			default:
@@ -1409,6 +1566,8 @@ public sealed class VoiceConnection : IDisposable
 				if (this._sendDiagLogged == 1)
 					this._voiceLogger.VoiceDebug(VoiceEvents.Misc, "[VoiceSend] UDP SendAsync packetLen={PacketLen} ssrc={Ssrc}", length, this._ssrc);
 				await this._udpClient.SendAsync(data, length).ConfigureAwait(false);
+			Interlocked.Increment(ref this._audioSenderPacketCount);
+			Interlocked.Add(ref this._audioSenderOctetCount, CalculateAudioPayloadLength(length, this._selectedEncryptionMode));
 				ArrayPool<byte>.Shared.Return(data);
 				data = null;
 
@@ -1477,12 +1636,6 @@ public sealed class VoiceConnection : IDisposable
 			return false;
 		}
 
-		if (!Sodium.IsAeadMode(this._selectedEncryptionMode) && (data[0] & 0x0F) != 0)
-		{
-			this.PublishVoicePacketDropped(VoicePacketDropReason.MalformedRtp, 0, null, null, "legacy transport does not support CSRCs");
-			return false;
-		}
-
 		this._rtp.DecodeHeader(data, out var shortSequence, out _, out var ssrc, out var hasExtension);
 
 		if (!this._transmittingSsrCs.TryGetValue(ssrc, out var vtx))
@@ -1543,20 +1696,35 @@ public sealed class VoiceConnection : IDisposable
 			else
 			{
 				// Legacy modes encrypt the entire extension, including its preamble.
+				var csrcLength = (data[0] & 0x0F) * 4;
+				if (Rtp.HEADER_SIZE + csrcLength > data.Length)
+				{
+					this.PublishVoicePacketDropped(VoicePacketDropReason.MalformedRtp, ssrc, sequence, vtx, "truncated CSRC list");
+					return false;
+				}
+
 				Span<byte> nonce = stackalloc byte[Sodium.NonceSize];
 				this._sodium.GetNonce(data, nonce, this._selectedEncryptionMode);
 				this._rtp.GetDataFromPacket(data, out var encryptedOpus, this._selectedEncryptionMode);
 				opusSpan = opus.Span[..Sodium.CalculateSourceSize(encryptedOpus)];
 				this._sodium.Decrypt(encryptedOpus, opusSpan, nonce);
+				extensionLength = csrcLength;
 				if (hasExtension)
 				{
-					if (opusSpan.Length < 4)
+					if (opusSpan.Length < csrcLength + 4)
 					{
 						this.PublishVoicePacketDropped(VoicePacketDropReason.MalformedExtension, ssrc, sequence, vtx, "truncated legacy RTP extension");
 						return false;
 					}
 
-					extensionLength = 4 + BinaryPrimitives.ReadUInt16BigEndian(opusSpan[2..]) * 4;
+					var extensionPreamble = opusSpan.Slice(csrcLength, 4);
+					if (BinaryPrimitives.ReadUInt16BigEndian(extensionPreamble) != 0xBEDE)
+					{
+						this.PublishVoicePacketDropped(VoicePacketDropReason.MalformedExtension, ssrc, sequence, vtx, "unsupported legacy RTP extension profile");
+						return false;
+					}
+
+					extensionLength += 4 + BinaryPrimitives.ReadUInt16BigEndian(extensionPreamble[2..]) * 4;
 				}
 			}
 
@@ -1755,8 +1923,21 @@ public sealed class VoiceConnection : IDisposable
 				token.ThrowIfCancellationRequested();
 				if (data.Length is 8)
 					this.ProcessKeepalive(data);
-				else if (this._configuration.EnableIncoming && this._isInitialized)
-					await this.ProcessVoicePacket(data).ConfigureAwait(false);
+				else if (this._isInitialized)
+				{
+					if (IsRtcpPacket(data))
+						await this.ProcessRtcpPacketAsync(data).ConfigureAwait(false);
+					else
+					{
+						var payloadType = data.Length >= 2 ? data[1] & 0x7F : -1;
+						var videoCodec = this._configuration.VideoCodecs.FirstOrDefault(codec => codec.Decode
+							&& (codec.PayloadType == payloadType || codec.RtxPayloadType == payloadType));
+						if (this._configuration.EnableVideo && videoCodec is not null)
+							await this.ProcessVideoPacket(data, videoCodec).ConfigureAwait(false);
+						else if (this._configuration.EnableIncoming)
+							await this.ProcessVoicePacket(data).ConfigureAwait(false);
+					}
+				}
 			}
 			catch (OperationCanceledException) when (token.IsCancellationRequested)
 			{
@@ -1769,6 +1950,424 @@ public sealed class VoiceConnection : IDisposable
 			}
 		}
 	}
+
+	/// <summary>
+	///     Decrypts transport protection, reorders and depacketizes an encoded video access unit, applies DAVE decryption, and raises its event.
+	/// </summary>
+	/// <param name="data">Raw UDP datagram.</param>
+	/// <param name="codec">The configured codec selected by the RTP payload type.</param>
+	private async Task ProcessVideoPacket(byte[] data, VoiceVideoCodecConfiguration codec)
+	{
+		if (data.Length < Rtp.HEADER_SIZE + 1 || (data[0] & 0xC0) != 0x80
+			|| !string.Equals(codec.Name, "H264", StringComparison.OrdinalIgnoreCase)
+			&& !string.Equals(codec.Name, "VP8", StringComparison.OrdinalIgnoreCase)
+			&& !string.Equals(codec.Name, "VP9", StringComparison.OrdinalIgnoreCase)
+			&& !string.Equals(codec.Name, "H265", StringComparison.OrdinalIgnoreCase)
+			&& !string.Equals(codec.Name, "AV1", StringComparison.OrdinalIgnoreCase))
+			return;
+
+		var sequence = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(2));
+		var timestamp = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(4));
+		var ssrc = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(8));
+		if (!this._remoteVideoStreams.TryGetValue(ssrc, out var userId))
+			return;
+		var isRtx = this._remoteVideoRtxStreams.TryGetValue(ssrc, out var primarySsrc);
+		if (isRtx != (codec.RtxPayloadType == (data[1] & 0x7F)))
+			return;
+		if (!isRtx)
+			primarySsrc = ssrc;
+
+		var payloadBuffer = ArrayPool<byte>.Shared.Rent(data.Length);
+		try
+		{
+			var extensionLength = 0;
+			var payloadLength = 0;
+			if (Sodium.IsAeadMode(this._selectedEncryptionMode))
+			{
+				if (!Rtp.TryGetAeadLayout(data, out var headerLength, out extensionLength))
+					return;
+				var tagOffset = data.Length - Sodium.AES_GCM_TAG_SIZE - Sodium.AEAD_NONCE_SUFFIX_SIZE;
+				var ciphertextLength = tagOffset - headerLength;
+				if (ciphertextLength <= 0 || ciphertextLength > payloadBuffer.Length)
+					return;
+				this._sodium!.DecryptAead(data.AsSpan(headerLength, ciphertextLength), payloadBuffer.AsSpan(0, ciphertextLength),
+					data.AsSpan(tagOffset, Sodium.AES_GCM_TAG_SIZE), data.AsSpan(data.Length - Sodium.AEAD_NONCE_SUFFIX_SIZE),
+					data.AsSpan(0, headerLength), this._selectedEncryptionMode);
+				payloadLength = ciphertextLength;
+			}
+			else
+			{
+				var csrcLength = (data[0] & 0x0F) * 4;
+				if (Rtp.HEADER_SIZE + csrcLength > data.Length)
+					return;
+				Span<byte> nonce = stackalloc byte[Sodium.NonceSize];
+				this._sodium!.GetNonce(data, nonce, this._selectedEncryptionMode);
+				this._rtp.GetDataFromPacket(data, out var encryptedMedia, this._selectedEncryptionMode);
+				var clearLength = Sodium.CalculateSourceSize(encryptedMedia);
+				if (clearLength <= 0 || clearLength > payloadBuffer.Length)
+					return;
+				this._sodium.Decrypt(encryptedMedia, payloadBuffer.AsSpan(0, clearLength), nonce);
+				payloadLength = clearLength;
+				extensionLength = csrcLength;
+				if ((data[0] & 0x10) != 0)
+				{
+					if (payloadLength < csrcLength + 4)
+						return;
+					var extensionPreamble = payloadBuffer.AsSpan(csrcLength, 4);
+					if (BinaryPrimitives.ReadUInt16BigEndian(extensionPreamble) != 0xBEDE)
+						return;
+					extensionLength += 4 + BinaryPrimitives.ReadUInt16BigEndian(extensionPreamble[2..]) * 4;
+				}
+			}
+
+			var payload = payloadBuffer.AsSpan(0, payloadLength);
+			if (!Rtp.TryStripPayloadFraming(ref payload, extensionLength, (data[0] & 0x20) != 0))
+				return;
+			if (isRtx)
+			{
+				// RFC 4588 RTX payloads prefix the original media sequence number before the original payload.
+				if (payload.Length <= sizeof(ushort))
+					return;
+				sequence = BinaryPrimitives.ReadUInt16BigEndian(payload);
+				payload = payload[sizeof(ushort)..];
+			}
+
+			if (!this._videoRtpReceiveStates.TryGetValue(primarySsrc, out var receiveState))
+				this._videoRtpReceiveStates[primarySsrc] = receiveState = new();
+			var receivedPacket = new VideoRtpReceivedPacket(sequence, timestamp, (data[1] & 0x80) != 0, payload.ToArray());
+			if (!receiveState.Push(receivedPacket, out var readyPackets, out var missingSequences))
+				return;
+			if (missingSequences.Count > 0)
+				await this.SendGenericNackAsync(primarySsrc, missingSequences).ConfigureAwait(false);
+
+			foreach (var readyPacket in readyPackets)
+				await this.ProcessOrderedVideoPacketAsync(readyPacket, codec, userId, primarySsrc).ConfigureAwait(false);
+		}
+		catch (Exception ex)
+		{
+			this._discord.DiagnosticsSink.CaptureException("DisCatSharp.Voice", ex);
+			this._discord.Logger.LogError(VoiceEvents.VoiceReceiveFailure, ex, "Exception occurred while receiving video data");
+		}
+		finally
+		{
+			ArrayPool<byte>.Shared.Return(payloadBuffer);
+		}
+	}
+
+	/// <summary>
+	///     Depacketizes one packet after sequence reordering, decrypts a complete DAVE frame, and dispatches it.
+	/// </summary>
+	/// <param name="packet">The next ordered packet for the remote video stream.</param>
+	/// <param name="codec">The negotiated codec for the stream.</param>
+	/// <param name="userId">The remote stream owner.</param>
+	/// <param name="primarySsrc">The primary media SSRC, including when the input arrived over RTX.</param>
+	/// <returns>A task representing depacketization and frame dispatch.</returns>
+	private async Task ProcessOrderedVideoPacketAsync(VideoRtpReceivedPacket packet, VoiceVideoCodecConfiguration codec, ulong userId, uint primarySsrc)
+	{
+		var payload = packet.Payload.AsSpan();
+		byte[]? accessUnit;
+		if (string.Equals(codec.Name, "H264", StringComparison.OrdinalIgnoreCase))
+		{
+			if (!this._videoDepacketizers.TryGetValue(primarySsrc, out var depacketizer))
+				this._videoDepacketizers[primarySsrc] = depacketizer = new();
+			if (!depacketizer.TryPush(payload, packet.Timestamp, packet.Sequence, packet.Marker, out accessUnit))
+				return;
+		}
+		else if (string.Equals(codec.Name, "H265", StringComparison.OrdinalIgnoreCase))
+		{
+			if (!this._h265Depacketizers.TryGetValue(primarySsrc, out var depacketizer))
+				this._h265Depacketizers[primarySsrc] = depacketizer = new();
+			if (!depacketizer.TryPush(payload, packet.Timestamp, packet.Sequence, packet.Marker, out accessUnit))
+				return;
+		}
+		else if (string.Equals(codec.Name, "VP9", StringComparison.OrdinalIgnoreCase))
+		{
+			if (!this._vp9Depacketizers.TryGetValue(primarySsrc, out var depacketizer))
+				this._vp9Depacketizers[primarySsrc] = depacketizer = new();
+			if (!depacketizer.TryPush(payload, packet.Timestamp, packet.Sequence, packet.Marker, out accessUnit))
+				return;
+		}
+		else if (string.Equals(codec.Name, "AV1", StringComparison.OrdinalIgnoreCase))
+		{
+			if (!this._av1Depacketizers.TryGetValue(primarySsrc, out var depacketizer))
+				this._av1Depacketizers[primarySsrc] = depacketizer = new();
+			if (!depacketizer.TryPush(payload, packet.Timestamp, packet.Sequence, packet.Marker, out accessUnit))
+				return;
+		}
+		else
+		{
+			if (!this._vp8Depacketizers.TryGetValue(primarySsrc, out var depacketizer))
+				this._vp8Depacketizers[primarySsrc] = depacketizer = new();
+			if (!depacketizer.TryPush(payload, packet.Timestamp, packet.Sequence, packet.Marker, out accessUnit))
+				return;
+		}
+
+		var frame = accessUnit!;
+		byte[]? decryptedFrame = null;
+		try
+		{
+			if (this._daveSession is { IsActive: true })
+			{
+				if (!this._daveSession.IsMediaReady || !this._daveSession.TryDecrypt(userId, frame, 1, out decryptedFrame, out var decryptedLength))
+					return;
+				frame = decryptedFrame.AsSpan(0, decryptedLength).ToArray();
+			}
+
+			await this._videoFrameReceived.InvokeAsync(this, new(this._discord.ServiceProvider)
+			{
+				UserId = userId,
+				Ssrc = primarySsrc,
+				Timestamp = packet.Timestamp,
+				Codec = codec.Name,
+				EncodedData = frame
+			}).ConfigureAwait(false);
+		}
+		finally
+		{
+			if (decryptedFrame is { Length: > 0 })
+				ArrayPool<byte>.Shared.Return(decryptedFrame);
+		}
+	}
+
+	/// <summary>
+	///     Authenticates and handles one RTP-size AEAD protected RTCP packet.
+	/// </summary>
+	/// <param name="data">The protected RTCP datagram.</param>
+	/// <returns>A task representing RTCP processing.</returns>
+	private async Task ProcessRtcpPacketAsync(byte[] data)
+	{
+		if (!Sodium.IsAeadMode(this._selectedEncryptionMode) || this._sodium is null
+			|| data.Length < 4 + Sodium.AES_GCM_TAG_SIZE + Sodium.AEAD_NONCE_SUFFIX_SIZE)
+			return;
+
+		var tagOffset = data.Length - Sodium.AES_GCM_TAG_SIZE - Sodium.AEAD_NONCE_SUFFIX_SIZE;
+		var encryptedLength = tagOffset - 4;
+		if (encryptedLength <= 0)
+			return;
+
+		var plain = new byte[4 + encryptedLength];
+		data.AsSpan(0, 4).CopyTo(plain);
+		this._sodium.DecryptAead(data.AsSpan(4, encryptedLength), plain.AsSpan(4),
+			data.AsSpan(tagOffset, Sodium.AES_GCM_TAG_SIZE), data.AsSpan(data.Length - Sodium.AEAD_NONCE_SUFFIX_SIZE),
+			data.AsSpan(0, 4), this._selectedEncryptionMode);
+
+		if ((plain.Length & 3) != 0 || (plain[0] & 0xC0) != 0x80 || plain[1] is < 200 or > 206)
+			return;
+		BinaryPrimitives.WriteUInt16BigEndian(plain.AsSpan(2), checked((ushort)(plain.Length / 4 - 1)));
+
+		var packetType = plain[1];
+		var count = plain[0] & 0x1F;
+		if (packetType == 201)
+		{
+			this._voiceLogger.VoiceDebug(VoiceEvents.Misc,
+				"[Voice RTCP] Received authenticated Receiver Report: reportBlocks={ReportBlocks} senderSsrc={SenderSsrc}",
+				count, plain.Length >= 8 ? BinaryPrimitives.ReadUInt32BigEndian(plain.AsSpan(4)) : 0);
+			return;
+		}
+
+		// RTPFB with FMT=1 is Generic NACK. Each FCI entry contains a PID and a 16-bit BLP.
+		if (packetType != 205 || count != 1 || plain.Length < 16)
+			return;
+
+		var mediaSsrc = BinaryPrimitives.ReadUInt32BigEndian(plain.AsSpan(8));
+		var paddingLength = (plain[0] & 0x20) != 0 ? plain[^1] : 0;
+		if ((plain[0] & 0x20) != 0 && (paddingLength == 0 || paddingLength > plain.Length - 12))
+			return;
+		var fciEnd = plain.Length - paddingLength;
+		if (fciEnd < 16 || ((fciEnd - 12) & 3) != 0)
+			return;
+
+		for (var cursor = 12; cursor + 4 <= fciEnd; cursor += 4)
+		{
+			var packetId = BinaryPrimitives.ReadUInt16BigEndian(plain.AsSpan(cursor));
+			var bitmask = BinaryPrimitives.ReadUInt16BigEndian(plain.AsSpan(cursor + 2));
+			await this.RetransmitVideoPacketAsync(mediaSsrc, packetId).ConfigureAwait(false);
+			for (var bit = 0; bit < 16; bit++)
+				if ((bitmask & (1 << bit)) != 0)
+					await this.RetransmitVideoPacketAsync(mediaSsrc, unchecked((ushort)(packetId + bit + 1))).ConfigureAwait(false);
+		}
+	}
+
+	/// <summary>
+	///     Sends authenticated Generic NACK feedback for a bounded set of missing video RTP packets.
+	/// </summary>
+	/// <param name="mediaSsrc">The primary remote video SSRC with missing packets.</param>
+	/// <param name="missingSequences">Missing original media sequence numbers in receive order.</param>
+	/// <returns>A task representing the protected RTCP send, when supported by the selected transport mode.</returns>
+	private async Task SendGenericNackAsync(uint mediaSsrc, IReadOnlyList<ushort> missingSequences)
+	{
+		if (!Sodium.IsAeadMode(this._selectedEncryptionMode) || this._sodium is null || this._ssrc == 0 || missingSequences.Count == 0)
+			return;
+
+		var groups = new List<(ushort PacketId, ushort Bitmask)>();
+		for (var index = 0; index < missingSequences.Count;)
+		{
+			var packetId = missingSequences[index++];
+			ushort bitmask = 0;
+			while (index < missingSequences.Count)
+			{
+				var distance = unchecked((ushort)(missingSequences[index] - packetId));
+				if (distance is 0 or > 16)
+					break;
+				bitmask |= (ushort)(1 << (distance - 1));
+				index++;
+			}
+			groups.Add((packetId, bitmask));
+		}
+
+		var plaintextLength = 12 + groups.Count * 4;
+		var report = new byte[plaintextLength + Sodium.AES_GCM_TAG_SIZE + Sodium.AEAD_NONCE_SUFFIX_SIZE];
+		report[0] = 0x81; // V=2, FMT=1 (Generic NACK)
+		report[1] = 205; // RTPFB
+		BinaryPrimitives.WriteUInt16BigEndian(report.AsSpan(2), checked((ushort)(plaintextLength / 4 - 1)));
+		BinaryPrimitives.WriteUInt32BigEndian(report.AsSpan(4), this._ssrc);
+		BinaryPrimitives.WriteUInt32BigEndian(report.AsSpan(8), mediaSsrc);
+		var cursor = 12;
+		foreach (var (packetId, bitmask) in groups)
+		{
+			BinaryPrimitives.WriteUInt16BigEndian(report.AsSpan(cursor), packetId);
+			BinaryPrimitives.WriteUInt16BigEndian(report.AsSpan(cursor + 2), bitmask);
+			cursor += 4;
+		}
+
+		var header = report.AsSpan(0, 4);
+		var body = report.AsSpan(4, plaintextLength - 4);
+		var counter = report.AsSpan(report.Length - Sodium.AEAD_NONCE_SUFFIX_SIZE);
+		BinaryPrimitives.WriteUInt32LittleEndian(counter, this.GetNextNonce());
+		var tag = report.AsSpan(report.Length - Sodium.AEAD_NONCE_SUFFIX_SIZE - Sodium.AES_GCM_TAG_SIZE, Sodium.AES_GCM_TAG_SIZE);
+		this._sodium.EncryptAead(body, body, tag, counter, header, this._selectedEncryptionMode);
+		await this._udpClient.SendAsync(report, report.Length).ConfigureAwait(false);
+		this._voiceLogger.VoiceTrace(VoiceEvents.Misc,
+			"[Voice RTCP] Sent Generic NACK: mediaSsrc={MediaSsrc} requestedPackets={RequestedPackets}",
+			mediaSsrc, missingSequences.Count);
+	}
+
+	/// <summary>
+	///     Retransmits a retained video packet using RFC 4588 RTX framing when negotiated.
+	/// </summary>
+	/// <param name="mediaSsrc">The primary video SSRC named by the feedback packet.</param>
+	/// <param name="originalSequence">The missing primary RTP sequence number.</param>
+	/// <returns>A task representing retransmission.</returns>
+	private async Task RetransmitVideoPacketAsync(uint mediaSsrc, ushort originalSequence)
+	{
+		var stream = this._localVideoStreams.Values.FirstOrDefault(candidate => candidate.Ssrc == mediaSsrc);
+		var rtxSsrc = stream is null ? null : GetRtxSsrc(stream);
+		var codec = this._configuration.VideoCodecs.FirstOrDefault(candidate => candidate.RtxPayloadType.HasValue
+			&& string.Equals(candidate.Name, this._negotiatedVideoCodec, StringComparison.OrdinalIgnoreCase));
+		if (stream is null || rtxSsrc is not > 0 || codec?.RtxPayloadType is not { } rtxPayloadType
+			|| !this._videoRtpStates.TryGetValue(stream.Rid, out var state))
+			return;
+
+		await this._videoSendSemaphore.WaitAsync(this.RECEIVER_TOKEN).ConfigureAwait(false);
+		try
+		{
+			if (!state.TryGet(originalSequence, out var originalPayload, out var timestamp, out var marker))
+				return;
+
+			var rtxPayload = new byte[sizeof(ushort) + originalPayload.Length];
+			BinaryPrimitives.WriteUInt16BigEndian(rtxPayload, originalSequence);
+			originalPayload.CopyTo(rtxPayload, sizeof(ushort));
+			var packet = this.PrepareVideoRtpPacket(rtxPayload, rtxPayloadType, rtxSsrc.Value, stream.Rid,
+				state.RtxSequence++, timestamp, marker, out var packetLength, repaired: true);
+			try
+			{
+				await this._udpClient.SendAsync(packet, packetLength).ConfigureAwait(false);
+				this._voiceLogger.VoiceTrace(VoiceEvents.Misc,
+					"[Voice RTCP] Sent RTX packet: mediaSsrc={MediaSsrc} rtxSsrc={RtxSsrc} originalSequence={OriginalSequence}",
+					mediaSsrc, rtxSsrc.Value, originalSequence);
+			}
+			finally
+			{
+				ArrayPool<byte>.Shared.Return(packet);
+			}
+		}
+		finally
+		{
+			this._videoSendSemaphore.Release();
+		}
+	}
+
+	/// <summary>
+	///     Sends protected RTCP Sender Reports for outbound audio and initialized video streams.
+	/// </summary>
+	/// <returns>A task representing the Sender Report sends.</returns>
+	private async Task SendSenderReportsAsync()
+	{
+		if (!this._isInitialized || !Sodium.IsAeadMode(this._selectedEncryptionMode) || this._sodium is null)
+			return;
+
+		await this._videoSendSemaphore.WaitAsync(this.KEEPALIVE_TOKEN).ConfigureAwait(false);
+		try
+		{
+			if (this._ssrc > 0 && Interlocked.Read(ref this._audioSenderPacketCount) > 0)
+				await this.SendSenderReportAsync(this._ssrc, this._timestamp,
+					unchecked((uint)Interlocked.Read(ref this._audioSenderPacketCount)),
+					unchecked((uint)Interlocked.Read(ref this._audioSenderOctetCount))).ConfigureAwait(false);
+
+			foreach (var stream in this._localVideoStreams.Values)
+			{
+				if (stream.Ssrc is not > 0 || !this._videoRtpStates.TryGetValue(stream.Rid, out var state))
+					continue;
+				await this.SendSenderReportAsync(stream.Ssrc.Value, state.Timestamp, state.PacketCount, state.OctetCount).ConfigureAwait(false);
+			}
+		}
+		finally
+		{
+			this._videoSendSemaphore.Release();
+		}
+	}
+
+	/// <summary>Builds and sends one RTP-size AEAD protected RTCP Sender Report.</summary>
+	/// <param name="ssrc">The RTP synchronization source covered by the report.</param>
+	/// <param name="rtpTimestamp">The current media RTP timestamp.</param>
+	/// <param name="packetCount">Number of media packets sent.</param>
+	/// <param name="octetCount">Number of media payload octets sent.</param>
+	/// <returns>A task representing the report send.</returns>
+	private async Task SendSenderReportAsync(uint ssrc, uint rtpTimestamp, uint packetCount, uint octetCount)
+	{
+		var report = new byte[4 + 24 + Sodium.AES_GCM_TAG_SIZE + Sodium.AEAD_NONCE_SUFFIX_SIZE];
+		report[0] = 0x80;
+		report[1] = 200;
+		BinaryPrimitives.WriteUInt16BigEndian(report.AsSpan(2), checked((ushort)(report.Length / 4 - 1)));
+		var body = report.AsSpan(4, 24);
+		BinaryPrimitives.WriteUInt32BigEndian(body, ssrc);
+		var now = DateTimeOffset.UtcNow;
+		var ntpSeconds = unchecked((uint)(now.ToUnixTimeSeconds() + 2_208_988_800L));
+		var ntpFraction = (uint)((now.Ticks % TimeSpan.TicksPerSecond) * (4_294_967_296d / TimeSpan.TicksPerSecond));
+		BinaryPrimitives.WriteUInt32BigEndian(body[4..], ntpSeconds);
+		BinaryPrimitives.WriteUInt32BigEndian(body[8..], ntpFraction);
+		BinaryPrimitives.WriteUInt32BigEndian(body[12..], rtpTimestamp);
+		BinaryPrimitives.WriteUInt32BigEndian(body[16..], packetCount);
+		BinaryPrimitives.WriteUInt32BigEndian(body[20..], octetCount);
+		var counter = report.AsSpan(report.Length - Sodium.AEAD_NONCE_SUFFIX_SIZE);
+		BinaryPrimitives.WriteUInt32LittleEndian(counter, this.GetNextNonce());
+		var tag = report.AsSpan(report.Length - Sodium.AEAD_NONCE_SUFFIX_SIZE - Sodium.AES_GCM_TAG_SIZE, Sodium.AES_GCM_TAG_SIZE);
+		this._sodium!.EncryptAead(body, body, tag, counter, report.AsSpan(0, 4), this._selectedEncryptionMode);
+		await this._udpClient.SendAsync(report, report.Length).ConfigureAwait(false);
+	}
+
+	/// <summary>Calculates the clear RTP payload length from an already protected audio packet.</summary>
+	/// <param name="packetLength">Length of the complete transmitted RTP datagram.</param>
+	/// <param name="mode">Negotiated transport encryption mode.</param>
+	/// <returns>RTP media payload length before transport encryption.</returns>
+	private static long CalculateAudioPayloadLength(int packetLength, SodiumEncryptionMode mode)
+	{
+		var overhead = mode switch
+		{
+			SodiumEncryptionMode.AeadAes256GcmRtpSize or SodiumEncryptionMode.AeadXChaCha20Poly1305RtpSize => Sodium.AES_GCM_TAG_SIZE + Sodium.AEAD_NONCE_SUFFIX_SIZE,
+			SodiumEncryptionMode.XSalsa20Poly1305 => 16,
+			SodiumEncryptionMode.XSalsa20Poly1305Suffix => 16 + Sodium.NonceSize,
+			SodiumEncryptionMode.XSalsa20Poly1305Lite => 16 + 4,
+			_ => packetLength
+		};
+		return Math.Max(0, packetLength - Rtp.HEADER_SIZE - overhead);
+	}
+
+	/// <summary>Determines whether a datagram uses the RTP/RTCP-multiplexed packet type range.</summary>
+	/// <param name="data">The received UDP datagram.</param>
+	/// <returns>Whether the datagram looks like an RTCP packet.</returns>
+	private static bool IsRtcpPacket(ReadOnlySpan<byte> data)
+		=> data.Length >= 4 && (data[0] & 0xC0) == 0x80 && data[1] is >= 200 and <= 206;
 
 	/// <summary>
 	///     Sends a speaking status to the connected voice channel.
@@ -1799,6 +2398,358 @@ public sealed class VoiceConnection : IDisposable
 			this._voiceLogger.VoiceDebug(VoiceEvents.VoiceHandshake, "[Voice] Sent Speaking payload: speaking={Flags} ssrc={Ssrc}", flags, this._ssrc);
 		}
 	}
+
+	/// <summary>
+	///     Announces whether one negotiated camera simulcast layer is active.
+	/// </summary>
+	/// <param name="rid">The RTP stream ID offered in <see cref="VoiceConfiguration.VideoStreams"/>.</param>
+	/// <param name="active">Whether the layer is sending video frames.</param>
+	/// <exception cref="InvalidOperationException">The connection is not ready or the layer was not negotiated.</exception>
+	public async Task SetVideoStreamActiveAsync(string rid, bool active)
+	{
+		ArgumentException.ThrowIfNullOrWhiteSpace(rid);
+		if (!this._isInitialized)
+			throw new InvalidOperationException("The voice connection is not initialized.");
+		if (!this._localVideoStreams.TryGetValue(rid, out var selectedStream) || selectedStream.Ssrc is not > 0)
+			throw new InvalidOperationException($"Video stream RID '{rid}' was not negotiated on this connection.");
+
+		lock (this._videoStateLock)
+		{
+			var activeRids = this._videoRidsBeforeStreamPause ?? this._activeVideoRids;
+			if (active)
+				activeRids.Add(rid);
+			else
+				activeRids.Remove(rid);
+		}
+
+		await this.SendVideoStateAsync().ConfigureAwait(false);
+	}
+
+	/// <summary>Pauses or resumes all currently active local video layers for an owner stream.</summary>
+	/// <param name="paused">Whether local video should be paused.</param>
+	/// <returns>A task representing the voice gateway state update.</returns>
+	internal async Task SetLocalVideoPausedAsync(bool paused)
+	{
+		if (this._streamContext is not { IsOwner: true })
+			return;
+
+		lock (this._videoStateLock)
+		{
+			if (paused)
+			{
+				this._videoRidsBeforeStreamPause ??= new(this._activeVideoRids, StringComparer.Ordinal);
+				this._activeVideoRids.Clear();
+			}
+			else if (this._videoRidsBeforeStreamPause is { } activeBeforePause)
+			{
+				this._activeVideoRids.UnionWith(activeBeforePause);
+				this._videoRidsBeforeStreamPause = null;
+			}
+		}
+
+		await this.SendVideoStateAsync().ConfigureAwait(false);
+	}
+
+	/// <summary>Sends a complete video state snapshot to the voice gateway.</summary>
+	private async Task SendVideoStateAsync()
+	{
+		await this._videoStateSendSemaphore.WaitAsync().ConfigureAwait(false);
+		try
+		{
+			VoiceMediaStreamPayload[] streams;
+			lock (this._videoStateLock)
+			{
+				streams = this._configuration.VideoStreams
+					.Where(stream => this._localVideoStreams.ContainsKey(stream.Rid))
+					.Select(stream =>
+					{
+						var negotiated = this._localVideoStreams[stream.Rid];
+						return new VoiceMediaStreamPayload
+						{
+							Type = "video",
+							Rid = stream.Rid,
+							Quality = stream.Quality,
+							Ssrc = negotiated.Ssrc,
+							RtxSsrc = GetRtxSsrc(negotiated),
+							Active = this._activeVideoRids.Contains(stream.Rid),
+							MaxBitrate = stream.MaxBitrate,
+							MaxFramerate = stream.MaxFramerate,
+							MaxResolution = stream.MaxResolution is { } resolution
+								? new() { Type = "fixed", Width = resolution.Width, Height = resolution.Height }
+								: null
+						};
+					})
+					.ToArray();
+			}
+
+			var primary = streams.FirstOrDefault(stream => stream.Active is true);
+			var dispatch = new VoiceDispatchPayload
+			{
+				OpCode = 12,
+				Payload = new VoiceVideoStatePayload
+				{
+					AudioSsrc = this._ssrc,
+					VideoSsrc = primary?.Ssrc ?? 0,
+					RtxSsrc = primary?.RtxSsrc ?? 0,
+					Streams = streams
+				}
+			};
+			await this.WsSendAsync(JsonConvert.SerializeObject(dispatch, Formatting.None)).ConfigureAwait(false);
+		}
+		finally
+		{
+			this._videoStateSendSemaphore.Release();
+		}
+	}
+
+	/// <summary>
+	///     Sends one pre-encoded H.264, H.265, VP8, or VP9 frame through a negotiated camera stream.
+	/// </summary>
+	/// <param name="rid">The negotiated simulcast RID to use.</param>
+	/// <param name="accessUnit">An encoded frame for the negotiated codec: Annex B for H.264/H.265 or raw VP8/VP9 frame bytes.</param>
+	/// <param name="cancellationToken">Token used to cancel packet transmission.</param>
+	/// <returns>A task representing video packet transmission.</returns>
+	/// <remarks>
+	///     This method does not encode pixels. The caller supplies encoded H.264, H.265, VP8, or VP9 frames and should activate the
+	///     stream with <see cref="SetVideoStreamActiveAsync"/> before sending. DAVE encrypts each complete frame
+	///     before RTP fragmentation, and Discord transport encryption is applied to each RTP packet.
+	/// </remarks>
+	/// <exception cref="InvalidOperationException">The connection, stream, or negotiated codec is not ready.</exception>
+	/// <exception cref="NotSupportedException">The negotiated codec does not have an implemented packetizer.</exception>
+	public async Task SendVideoFrameAsync(string rid, ReadOnlyMemory<byte> accessUnit, CancellationToken cancellationToken = default)
+	{
+		ArgumentException.ThrowIfNullOrWhiteSpace(rid);
+		if (accessUnit.IsEmpty)
+			throw new ArgumentException("The encoded video access unit cannot be empty.", nameof(accessUnit));
+		if (!this._isInitialized || this._sodium is null)
+			throw new InvalidOperationException("The voice connection is not initialized.");
+		if (!this._localVideoStreams.TryGetValue(rid, out var negotiatedStream) || negotiatedStream.Ssrc is not > 0)
+			throw new InvalidOperationException($"Video stream RID '{rid}' was not negotiated on this connection.");
+		bool isActive;
+		lock (this._videoStateLock)
+			isActive = this._activeVideoRids.Contains(rid);
+		if (!isActive)
+			throw new InvalidOperationException($"Video stream RID '{rid}' is not active. Call SetVideoStreamActiveAsync first.");
+
+		var codec = this._configuration.VideoCodecs.FirstOrDefault(candidate =>
+			candidate.Encode && string.Equals(candidate.Name, this._negotiatedVideoCodec, StringComparison.OrdinalIgnoreCase));
+		if (codec is null)
+			throw new InvalidOperationException("The voice session did not negotiate an outbound video codec supported by this client.");
+		if (!string.Equals(codec.Name, "H264", StringComparison.OrdinalIgnoreCase)
+			&& !string.Equals(codec.Name, "VP8", StringComparison.OrdinalIgnoreCase)
+			&& !string.Equals(codec.Name, "VP9", StringComparison.OrdinalIgnoreCase)
+			&& !string.Equals(codec.Name, "H265", StringComparison.OrdinalIgnoreCase)
+			&& !string.Equals(codec.Name, "AV1", StringComparison.OrdinalIgnoreCase))
+			throw new NotSupportedException($"Outbound packetization is currently implemented for H.264, H.265, VP8, VP9, and AV1; negotiated codec was '{codec.Name}'.");
+
+		await this._videoSendSemaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
+		try
+		{
+			if (this._daveSession is { IsMediaReady: false })
+				throw new InvalidOperationException("DAVE media is not ready; video frames cannot be sent yet.");
+
+			var frameBytes = accessUnit.ToArray();
+			byte[]? encryptedFrame = null;
+			var encryptedLength = 0;
+			try
+			{
+				var daveCodec = codec.Name.ToUpperInvariant() switch
+				{
+					"H264" => DaveCodec.H264,
+					"H265" => DaveCodec.H265,
+					"VP9" => DaveCodec.VP9,
+					"AV1" => DaveCodec.AV1,
+					_ => DaveCodec.VP8
+				};
+				if (this._daveSession is { IsActive: true })
+				{
+					if (!this._daveSession.TryEncrypt(frameBytes, negotiatedStream.Ssrc.Value, daveCodec, out encryptedFrame, out encryptedLength))
+						throw new CryptographicException($"DAVE failed to encrypt the outbound {codec.Name} frame.");
+					frameBytes = encryptedFrame.AsSpan(0, encryptedLength).ToArray();
+				}
+
+				var payloads = codec.Name.ToUpperInvariant() switch
+				{
+					"H264" => H264RtpPacketizer.Packetize(frameBytes, 1100),
+					"H265" => H265RtpPacketizer.Packetize(frameBytes, 1100),
+					"VP9" => Vp9RtpPacketizer.Packetize(frameBytes, 1100),
+					"AV1" => Av1RtpPacketizer.Packetize(frameBytes, 1100),
+					_ => Vp8RtpPacketizer.Packetize(frameBytes, 1100)
+				};
+				if (!this._videoRtpStates.TryGetValue(rid, out var state))
+					this._videoRtpStates[rid] = state = new();
+
+				for (var index = 0; index < payloads.Count; index++)
+				{
+					cancellationToken.ThrowIfCancellationRequested();
+					var sequence = state.Sequence++;
+					var marker = index == payloads.Count - 1;
+					var packet = this.PrepareVideoRtpPacket(payloads[index], codec.PayloadType, negotiatedStream.Ssrc.Value, rid,
+						sequence, state.Timestamp, marker, out var packetLength);
+					try
+					{
+						await this._udpClient.SendAsync(packet, packetLength).ConfigureAwait(false);
+						state.Record(sequence, state.Timestamp, marker, payloads[index]);
+					}
+					finally
+				{
+						ArrayPool<byte>.Shared.Return(packet);
+					}
+				}
+
+				var maxFramerate = this._configuration.VideoStreams.First(stream => stream.Rid == rid).MaxFramerate ?? 30;
+				state.Timestamp += (uint)Math.Max(1, 90_000 / maxFramerate);
+			}
+			finally
+			{
+				if (encryptedFrame is { Length: > 0 })
+					ArrayPool<byte>.Shared.Return(encryptedFrame);
+			}
+		}
+		finally
+		{
+			this._videoSendSemaphore.Release();
+		}
+	}
+
+	private byte[] PrepareVideoRtpPacket(ReadOnlySpan<byte> payload, int payloadType, uint ssrc, string rid, ushort sequence, uint timestamp, bool marker, out int packetLength, bool repaired = false)
+	{
+		var ridBytes = Encoding.ASCII.GetBytes(rid);
+		var extensionBodyLength = (14 + ridBytes.Length + 3) & ~3;
+		var clearHeaderLength = Rtp.HEADER_SIZE + 4;
+		var extensionHeaderLength = 4 + extensionBodyLength;
+		var packet = ArrayPool<byte>.Shared.Rent(Rtp.HEADER_SIZE + extensionHeaderLength + payload.Length + 64);
+		var span = packet.AsSpan();
+		span[0] = 0x90;
+		span[1] = (byte)(payloadType | (marker ? 0x80 : 0));
+		BinaryPrimitives.WriteUInt16BigEndian(span[2..], sequence);
+		BinaryPrimitives.WriteUInt32BigEndian(span[4..], timestamp);
+		BinaryPrimitives.WriteUInt32BigEndian(span[8..], ssrc);
+		BinaryPrimitives.WriteUInt16BigEndian(span[Rtp.HEADER_SIZE..], 0xBEDE);
+		BinaryPrimitives.WriteUInt16BigEndian(span[(Rtp.HEADER_SIZE + 2)..], (ushort)(extensionBodyLength / 4));
+		var extensionBody = span[clearHeaderLength..(clearHeaderLength + extensionBodyLength)];
+		extensionBody.Clear();
+		var extOffset = 0;
+		WriteRtpExtension(extensionBody, ref extOffset, 3, GetAbsSendTime());
+		WriteRtpExtension(extensionBody, ref extOffset, 5, unchecked((ushort)Interlocked.Increment(ref this._videoTransportSequence)));
+		WriteRtpExtension(extensionBody, ref extOffset, 6, new byte[] { 0, 0, 0 });
+		WriteRtpExtension(extensionBody, ref extOffset, 7, new byte[] { 0 });
+		WriteRtpExtension(extensionBody, ref extOffset, (byte)(repaired ? 12 : 11), ridBytes);
+		payload.CopyTo(span[(clearHeaderLength + extensionBodyLength)..]);
+
+		if (Sodium.IsAeadMode(this._selectedEncryptionMode))
+		{
+			var header = span[..clearHeaderLength];
+			var media = span[clearHeaderLength..(clearHeaderLength + extensionBodyLength + payload.Length)];
+			Span<byte> counter = stackalloc byte[Sodium.AEAD_NONCE_SUFFIX_SIZE];
+			BinaryPrimitives.WriteUInt32LittleEndian(counter, this.GetNextNonce());
+			Span<byte> tag = stackalloc byte[Sodium.AES_GCM_TAG_SIZE];
+			this._sodium!.EncryptAead(media, media, tag, counter, header, this._selectedEncryptionMode);
+			tag.CopyTo(span[(clearHeaderLength + extensionBodyLength + payload.Length)..]);
+			counter.CopyTo(span[(clearHeaderLength + extensionBodyLength + payload.Length + Sodium.AES_GCM_TAG_SIZE)..]);
+			packetLength = clearHeaderLength + extensionBodyLength + payload.Length + Sodium.AES_GCM_TAG_SIZE + Sodium.AEAD_NONCE_SUFFIX_SIZE;
+			return packet;
+		}
+
+		Span<byte> nonce = stackalloc byte[Sodium.NonceSize];
+		var legacyMedia = span[Rtp.HEADER_SIZE..(Rtp.HEADER_SIZE + 4 + extensionBodyLength + payload.Length)];
+		switch (this._selectedEncryptionMode)
+		{
+			case SodiumEncryptionMode.XSalsa20Poly1305:
+				this._sodium!.GenerateNonce(span[..Rtp.HEADER_SIZE], nonce);
+				break;
+			case SodiumEncryptionMode.XSalsa20Poly1305Suffix:
+				this._sodium!.GenerateNonce(nonce);
+				break;
+			case SodiumEncryptionMode.XSalsa20Poly1305Lite:
+				this._sodium!.GenerateNonce(this.GetNextNonce(), nonce);
+				break;
+			default:
+				ArrayPool<byte>.Shared.Return(packet);
+				throw new InvalidOperationException("Unsupported voice transport encryption mode.");
+		}
+
+		var encryptedLength = Sodium.CalculateTargetSize(legacyMedia);
+		var encrypted = ArrayPool<byte>.Shared.Rent(encryptedLength);
+		try
+		{
+			var encryptedSpan = encrypted.AsSpan(0, encryptedLength);
+			this._sodium!.Encrypt(legacyMedia, encryptedSpan, nonce);
+			encryptedSpan.CopyTo(span[Rtp.HEADER_SIZE..]);
+			packetLength = this._rtp.CalculatePacketSize(encryptedSpan.Length, this._selectedEncryptionMode);
+			this._sodium.AppendNonce(nonce, packet.AsSpan(0, packetLength), this._selectedEncryptionMode);
+			return packet;
+		}
+		finally
+		{
+			ArrayPool<byte>.Shared.Return(encrypted);
+		}
+	}
+
+	/// <summary>
+	///     Gets the RTX SSRC explicitly assigned to the video stream.
+	/// </summary>
+	/// <param name="stream">The negotiated video stream.</param>
+	/// <returns>The explicitly assigned RTX SSRC, or the documented primary SSRC plus one when omitted.</returns>
+	private static uint? GetRtxSsrc(VoiceMediaStreamPayload stream)
+	{
+		if (stream.RtxSsrc is > 0)
+			return stream.RtxSsrc;
+
+		return stream.Ssrc is > 0 and < uint.MaxValue ? stream.Ssrc.Value + 1 : null;
+	}
+
+	/// <summary>
+	///     Removes all camera and RTX mappings owned by a user whose video state is being replaced or who left voice.
+	/// </summary>
+	/// <param name="userId">The remote Discord user ID whose prior video state is discarded.</param>
+	private void RemoveRemoteVideoStreams(ulong userId)
+	{
+		var staleSsrcs = this._remoteVideoStreams.Where(stream => stream.Value == userId).Select(stream => stream.Key).ToHashSet();
+		foreach (var staleSsrc in staleSsrcs)
+		{
+			this._remoteVideoStreams.TryRemove(staleSsrc, out _);
+			this._videoRtpReceiveStates.TryRemove(staleSsrc, out _);
+			this._videoDepacketizers.TryRemove(staleSsrc, out _);
+			this._vp8Depacketizers.TryRemove(staleSsrc, out _);
+			this._vp9Depacketizers.TryRemove(staleSsrc, out _);
+			this._h265Depacketizers.TryRemove(staleSsrc, out _);
+			this._av1Depacketizers.TryRemove(staleSsrc, out _);
+		}
+
+		foreach (var staleRtxSsrc in this._remoteVideoRtxStreams
+			.Where(stream => staleSsrcs.Contains(stream.Key) || staleSsrcs.Contains(stream.Value))
+			.Select(stream => stream.Key).ToArray())
+			this._remoteVideoRtxStreams.TryRemove(staleRtxSsrc, out _);
+	}
+
+	private static void WriteRtpExtension(Span<byte> destination, ref int offset, byte id, ReadOnlySpan<byte> value)
+	{
+		if (id is 0 or > 14 || value.IsEmpty || value.Length > 16 || offset + value.Length + 1 > destination.Length)
+			throw new ArgumentOutOfRangeException(nameof(value), "Invalid one-byte RTP extension element.");
+		destination[offset++] = (byte)((id << 4) | (value.Length - 1));
+		value.CopyTo(destination[offset..]);
+		offset += value.Length;
+	}
+
+	private static void WriteRtpExtension(Span<byte> destination, ref int offset, byte id, ushort value)
+	{
+		Span<byte> bytes = stackalloc byte[2];
+		BinaryPrimitives.WriteUInt16BigEndian(bytes, value);
+		WriteRtpExtension(destination, ref offset, id, bytes);
+	}
+
+	private static byte[] GetAbsSendTime()
+	{
+		var ticks = DateTime.UtcNow.Ticks;
+		var ntpSeconds = (uint)((ticks / TimeSpan.TicksPerSecond + 2_208_988_800L) & 0x3F);
+		var fraction = (uint)((ticks % TimeSpan.TicksPerSecond) * (1 << 18) / TimeSpan.TicksPerSecond);
+		var value = (ntpSeconds << 18) | fraction;
+		return [(byte)(value >> 16), (byte)(value >> 8), (byte)value];
+	}
+
+	private uint GetNextNonce()
+		=> unchecked((uint)Interlocked.Increment(ref this._nonce) - 1);
 
 	/// <summary>
 	///     Gets a transmit stream for this connection, optionally specifying a packet size to use with the stream. If a stream
@@ -1957,6 +2908,7 @@ public sealed class VoiceConnection : IDisposable
 			BinaryPrimitives.WriteUInt64LittleEndian(packet, keepalive);
 
 			await this._udpClient.SendAsync(packet, packet.Length).ConfigureAwait(false);
+			await this.SendSenderReportsAsync().ConfigureAwait(false);
 
 			await Task.Delay(5000, token).ConfigureAwait(false);
 		}
@@ -2034,7 +2986,21 @@ public sealed class VoiceConnection : IDisposable
 					Address = this._discoveredEndpoint.Address.ToString(),
 					Port = (ushort)this._discoveredEndpoint.Port,
 					Mode = selectedEncryptionMode.Key
-				}
+				},
+				Codecs = this._configuration.EnableVideo || this._configuration.VideoStreams.Count > 0
+					? new[] { new VoiceCodecPayload { Name = "opus", Type = "audio", Priority = 1000, PayloadType = 120, Encode = true, Decode = true } }
+						.Concat(this._configuration.VideoCodecs.Select(codec => new VoiceCodecPayload
+						{
+							Name = codec.Name,
+							Type = "video",
+							Priority = codec.Priority,
+							PayloadType = codec.PayloadType,
+							RtxPayloadType = codec.RtxPayloadType,
+							Encode = codec.Encode,
+							Decode = codec.Decode
+						}))
+						.ToArray()
+					: null
 			}
 		};
 		var vsj = JsonConvert.SerializeObject(vsp, Formatting.None);
@@ -2044,6 +3010,20 @@ public sealed class VoiceConnection : IDisposable
 		this._receiverTask = Task.Run(this.UdpReceiverTask, this.RECEIVER_TOKEN);
 	}
 
+	private async Task RegisterPersistentDaveKeyAsync()
+	{
+		if (string.IsNullOrWhiteSpace(this._staticClientSessionId))
+			throw new InvalidOperationException("Discord did not provide static_client_session_id in voice READY; persistent DAVE keys cannot be registered.");
+
+		if (!DaveNative.TryGetPersistedPublicKey(this._staticClientSessionId, 1, out var publicKey, out var signature))
+			throw new InvalidOperationException("The loaded libdave does not provide a persistent key. Use a matching native build compiled with PERSISTENT_KEYS=ON and daveGetPersistedPublicKey.");
+
+		await this._discord.ApiClient.UploadVoicePublicKeyAsync(
+			Convert.ToBase64String(publicKey),
+			Convert.ToBase64String(signature)).ConfigureAwait(false);
+		this._voiceLogger.VoiceDebug(VoiceEvents.DaveHandshake, "[DAVE] Persistent voice public key registered.");
+	}
+
 	/// <summary>
 	///     Finalizes transport setup after SESSION_DESCRIPTION (OP4).
 	/// </summary>
@@ -2051,12 +3031,15 @@ public sealed class VoiceConnection : IDisposable
 	/// <returns>A task representing stage 2 initialization work.</returns>
 	private async Task Stage2(VoiceSessionDescriptionPayload voiceSessionDescription)
 	{
+		this._negotiatedVideoCodec = voiceSessionDescription.VideoCodec;
 		this._selectedEncryptionMode = Sodium.SupportedModes[voiceSessionDescription.Mode.ToLowerInvariant()];
 		this._voiceLogger.VoiceTrace(VoiceEvents.VoiceHandshake, "Discord updated encryption mode - new mode is {EncryptionMode}", this._selectedEncryptionMode);
 		this._voiceLogger.VoiceDebug(VoiceEvents.VoiceHandshake, "[Voice] Selected encryption mode for send: {Mode}", this._selectedEncryptionMode);
 
 		this._isInitialized = true;
 		this.StartUdpSending();
+		if (this._configuration.VideoStreams.Count > 0)
+			await this.SendVideoStateAsync().ConfigureAwait(false);
 
 		// send 3 packets of silence to get things going
 		var nullpcm = new byte[this.AudioFormat.CalculateSampleSize(20)];
@@ -2134,10 +3117,31 @@ public sealed class VoiceConnection : IDisposable
 					break;
 				}
 				var vrp = opp.ToObject<VoiceReadyPayload>()!;
+				Interlocked.Exchange(ref this._audioSenderPacketCount, 0);
+				Interlocked.Exchange(ref this._audioSenderOctetCount, 0);
+				this._localVideoStreams.Clear();
+				this._videoRtpStates.Clear();
+				this._remoteVideoStreams.Clear();
+				this._remoteVideoRtxStreams.Clear();
+				this._videoDepacketizers.Clear();
+				this._vp8Depacketizers.Clear();
+				this._vp9Depacketizers.Clear();
+				this._h265Depacketizers.Clear();
+				this._av1Depacketizers.Clear();
+				this._videoRtpReceiveStates.Clear();
+				foreach (var stream in vrp.Streams)
+					if (!string.IsNullOrWhiteSpace(stream.Rid) && stream.Ssrc is > 0)
+						this._localVideoStreams[stream.Rid] = stream;
+				lock (this._videoStateLock)
+				{
+					this._activeVideoRids.IntersectWith(this._localVideoStreams.Keys);
+					this._videoRidsBeforeStreamPause?.IntersectWith(this._localVideoStreams.Keys);
+				}
 				this._mediaSinkState.ResetMappings();
 				this._lastSentMediaSinkWants = null;
 				this._mediaSinkReady = true;
 				this._ssrc = vrp.Ssrc;
+				this._staticClientSessionId = vrp.StaticClientSessionId;
 				this.UdpEndpoint = new(vrp.Address, vrp.Port);
 				// Voice gateway heartbeat interval is supplied by HELLO (OP8), not READY (OP2).
 				this._heartbeatTask = Task.Run(this.HeartbeatAsync, CancellationToken.None);
@@ -2160,12 +3164,14 @@ public sealed class VoiceConnection : IDisposable
 				try
 				{
 					// MLS group ID must be the voice CHANNEL ID, not the guild ID.
-					var voiceChannelId = this.TargetChannel.Id;
+					var voiceChannelId = this._streamContext?.DaveGroupId ?? this.TargetChannel.Id;
+					if (vsd.DaveProtocolVersion > 0 && this._configuration.EnablePersistentDaveKeys)
+						await this.RegisterPersistentDaveKeyAsync().ConfigureAwait(false);
 					this._daveSession = new DaveSession(
 						selfUserId: this.StateData.UserId ?? 0UL,
 						protocolVersion: vsd.DaveProtocolVersion,
 						mlsProvider: new LibDaveMlsProvider(
-							authSessionId: this._discord.SessionId ?? string.Empty,
+							authSessionId: this._configuration.EnablePersistentDaveKeys ? this._staticClientSessionId! : string.Empty,
 							channelId: voiceChannelId,
 							protocolVersion: vsd.DaveProtocolVersion,
 							logger: this._voiceLogger),
@@ -2197,7 +3203,9 @@ public sealed class VoiceConnection : IDisposable
 					this._daveSession?.Dispose();
 					this._daveSession = null;
 					if (vsd.DaveProtocolVersion > 0)
-						throw new InvalidOperationException("Discord negotiated DAVE. Install the matching DisCatSharp.Voice.Natives package with libdave 1.3.0.", ex);
+						throw new InvalidOperationException(this._configuration.EnablePersistentDaveKeys
+							? "Persistent DAVE keys are enabled. Install the matching experimental DisCatSharp.Voice.Natives build with libdave 1.3.0, daveGetPersistedPublicKey, and PERSISTENT_KEYS=ON."
+							: "Discord negotiated DAVE. Install the matching DisCatSharp.Voice.Natives package with libdave 1.3.0.", ex);
 
 					this.PublishDaveStateChanged(DaveConnectionState.NotNegotiated, nameof(HandleDispatch), "libdave unavailable", 0);
 					this._discord.Logger.LogError(VoiceEvents.DaveHandshake,
@@ -2289,6 +3297,29 @@ public sealed class VoiceConnection : IDisposable
 				break;
 
 			case 12: // CLIENT_CONNECTED
+				if (opp?.Property("video_ssrc") is not null)
+				{
+					this._voiceLogger.VoiceTrace(VoiceEvents.VoiceDispatch, "Received VIDEO (OP12)");
+					var videoState = opp.ToObject<VoiceVideoStatePayload>()!;
+					if (ulong.TryParse((string?)opp["user_id"], out var videoUserId))
+					{
+						this.RemoveRemoteVideoStreams(videoUserId);
+						foreach (var stream in videoState.Streams)
+						{
+							if (stream.Ssrc is > 0)
+								this._remoteVideoStreams[stream.Ssrc.Value] = videoUserId;
+							var rtxSsrc = GetRtxSsrc(stream);
+							if (rtxSsrc is > 0)
+							{
+								if (stream.Ssrc is > 0)
+									this._remoteVideoRtxStreams[rtxSsrc.Value] = stream.Ssrc.Value;
+								this._remoteVideoStreams[rtxSsrc.Value] = videoUserId;
+							}
+						}
+					}
+					break;
+				}
+
 				this._voiceLogger.VoiceTrace(VoiceEvents.VoiceDispatch, "Received CLIENT_CONNECTED (OP12)");
 				ArgumentNullException.ThrowIfNull(opp);
 				var ujpd = opp.ToObject<VoiceUserJoinPayload>()!;
@@ -2326,6 +3357,7 @@ public sealed class VoiceConnection : IDisposable
 
 				this._voiceGatewayMembers.Remove(ulpd.UserId);
 				this._daveSession?.RemoveUser(ulpd.UserId);
+				this.RemoveRemoteVideoStreams(ulpd.UserId);
 				if (this._mediaSinkState.RemoveUser(ulpd.UserId))
 					await this.ApplyMediaSinkWantsAsync().ConfigureAwait(false);
 				var usrl = await this._discord.GetUserAsync(ulpd.UserId, true).ConfigureAwait(false);

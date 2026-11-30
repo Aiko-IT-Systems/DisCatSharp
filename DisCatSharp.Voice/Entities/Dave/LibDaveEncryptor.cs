@@ -1,7 +1,9 @@
 using System;
 using System.Buffers;
+using System.Collections.Generic;
 using System.Threading;
 
+using DisCatSharp.Voice.Enums.Dave;
 using DisCatSharp.Voice.Interfaces.Dave;
 
 using DisCatSharp.Voice.Interop.Dave;
@@ -18,11 +20,12 @@ internal sealed class LibDaveEncryptor : IDaveEncryptor
 	///     Integer constant passed to libdave to identify audio media frames.
 	/// </summary>
 	private const int DaveMediaTypeAudio = 0;
+	private const int DaveMediaTypeVideo = 1;
 
 	/// <summary>
 	///     Codec constant for Opus audio (matches DAVECodec enum in dave.h).
 	/// </summary>
-	private const int DaveCodecOpus = 1;
+	private readonly Dictionary<uint, DaveCodec> _registeredSsrcs = [];
 
 	/// <summary>
 	///     Maximum number of overhead bytes the native encryptor may add beyond the plaintext length.
@@ -37,8 +40,6 @@ internal sealed class LibDaveEncryptor : IDaveEncryptor
 	// safe way to snapshot or atomically exchange this state, so lock(_sync) serialises all
 	// operations on the native handle.
 	private readonly Lock _sync = new();
-	private uint _registeredSsrc;
-	private bool _ssrcRegistered;
 
 	/// <summary>
 	///     Creates the native libdave encryptor handle via <see cref="DaveNative.EncryptorCreate"/>.
@@ -78,7 +79,7 @@ internal sealed class LibDaveEncryptor : IDaveEncryptor
 	}
 
 	/// <inheritdoc/>
-	public unsafe bool TryEncrypt(ReadOnlySpan<byte> frame, uint ssrc, out byte[] result, out int resultLength)
+	public unsafe bool TryEncrypt(ReadOnlySpan<byte> frame, uint ssrc, DaveCodec codec, out byte[] result, out int resultLength)
 	{
 		result = null!;
 		resultLength = 0;
@@ -99,19 +100,19 @@ internal sealed class LibDaveEncryptor : IDaveEncryptor
 					// Register this SSRC→Opus mapping on first use so libdave applies correct frame
 					// partitioning. Without this, CodecForSsrc returns Unknown and triggers an assert
 					// in debug builds; the fallback behavior is identical for Opus, but explicit is safer.
-					if (!this._ssrcRegistered || this._registeredSsrc != ssrc)
+					if (!this._registeredSsrcs.TryGetValue(ssrc, out var registeredCodec) || registeredCodec != codec)
 					{
-						DaveNative.EncryptorAssignSsrcToCodec(this._handle, ssrc, DaveCodecOpus);
-						this._registeredSsrc = ssrc;
-						this._ssrcRegistered = true;
+						DaveNative.EncryptorAssignSsrcToCodec(this._handle, ssrc, (int)codec);
+						this._registeredSsrcs[ssrc] = codec;
 					}
 
 					// ssrc is the connection's own RTP SSRC (from the READY payload).
 					// libdave embeds it in the SFrame header for sender identification;
 					// passing 0 would produce frames with incorrect sender metadata.
+					var mediaType = codec is DaveCodec.Opus ? DaveMediaTypeAudio : DaveMediaTypeVideo;
 					var rc = DaveNative.EncryptorEncrypt(
 						this._handle,
-						DaveMediaTypeAudio,
+						mediaType,
 						ssrc,
 						pFrame, (nuint)frame.Length,
 						pOut, outCapacity,

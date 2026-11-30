@@ -88,8 +88,7 @@ internal sealed class LibDaveMlsProvider : IMlsProvider, IDisposable
 			this._nativeRecognizedUsers.Clear();
 			this._session = DaveNative.SessionCreate(
 				IntPtr.Zero,
-				string.Empty,   // empty → libdave generates a transient signing key; passing the real session ID
-								// fails when the binary uses the null persisted-key store (no GetPersistedKeyPair impl)
+				this._authSessionId,
 				IntPtr.Zero,
 				IntPtr.Zero);
 

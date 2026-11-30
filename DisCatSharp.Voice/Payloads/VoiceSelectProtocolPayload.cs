@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 using Newtonsoft.Json;
 
 namespace DisCatSharp.Voice.Payloads;
@@ -18,4 +20,8 @@ internal sealed class VoiceSelectProtocolPayload
 	/// </summary>
 	[JsonProperty("data")]
 	public VoiceSelectProtocolPayloadData Data { get; set; }
+
+	/// <summary>Gets or sets the supported audio and video codecs.</summary>
+	[JsonProperty("codecs", NullValueHandling = NullValueHandling.Ignore)]
+	public IReadOnlyList<VoiceCodecPayload>? Codecs { get; set; }
 }
