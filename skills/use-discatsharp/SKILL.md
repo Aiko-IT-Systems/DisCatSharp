@@ -1,56 +1,24 @@
 ---
 name: use-discatsharp
-description: Build, explain, migrate, or troubleshoot Discord applications that use DisCatSharp. Use for DisCatSharp setup, configuration, clients, events, intents, slash commands, CommandsNext, interactivity, hosting, Lavalink, voice, entities, REST operations, exact API lookup, overload selection, and version-aware C# examples.
+description: Build, explain, migrate, or troubleshoot Discord applications using DisCatSharp or its official Extensions. Use for package selection, C# API and overload lookup, events, intents, commands, interactivity, hosting, OAuth, Social SDK, lobbies, Lavalink, and voice.
 license: MIT
 ---
 
 # Use DisCatSharp
 
-Answer from the consuming project's DisCatSharp version and verified DisCatSharp evidence. The public documentation MCP covers the main library and official DisCatSharp.Extensions; prefer it when available. Do not infer APIs from DSharpPlus, Discord.Net, Pycord, or another Discord library.
+## Find enough evidence to answer
 
-## Establish the project context
+1. When a project is available, identify the referenced packages or projects, resolved versions, target framework, and hosting model as relevant. Restored assets identify what NuGet actually resolved. If the referenced source or package metadata answers the question, stop the lookup there. Ask for a version only if it materially changes the answer and cannot be inferred from the project.
+2. When more library evidence is needed, use the DisCatSharp documentation MCP if connected. Start with `find_symbol` for a named API or overload, or `search` for a feature or workflow. Both cover the main and Extensions corpora by default. Set `corpus` to `main` or `extensions` when the owner is known.
+3. Fetch the selected result by its returned `symbol:` or `document:` ID for full documentation. If the fetched record answers the question, stop there. Use `get_source` only when implementation details matter, using the repository-relative `sourcePath` and a bounded range from the fetched symbol's metadata. Preserve the selected overload's exact signature and URL.
 
-1. Inspect the local project when available. Determine:
-   - The installed DisCatSharp package versions from project files, central package files, lock files, or restored assets.
-   - The target framework and hosting model.
-   - Which DisCatSharp modules are already referenced.
-2. If no project is available, ask for the DisCatSharp version only when the answer materially depends on it. Otherwise state which current API version the answer targets.
-3. Treat live project source and installed package metadata as authoritative for that project. The public MCP normally describes the latest documentation build and can be newer than the user's packages.
+The MCP describes the current documentation build. Verify that a documented API applies to the user's referenced version before using it. See [module routing](references/modules.md) when choosing a package and [lookup fallbacks](references/evidence-and-fallbacks.md) when MCP is unavailable, a result is missing, or versions disagree.
 
-Read [references/modules.md](references/modules.md) when choosing packages or extensions.
-
-## Retrieve evidence
-
-When the DisCatSharp documentation MCP is connected, use the smallest useful sequence:
-
-1. Call `search` for a broad feature, workflow, or conceptual question. Search both corpora unless the project or question clearly concerns only `main` or `extensions`.
-2. Call `find_symbol` for exact types, members, qualified names, and overloads. Use the corpus filter to disambiguate types that exist in both repositories.
-3. Call `fetch` with the returned `symbol:` or `document:` ID before relying on a result's full documentation.
-4. Call `get_source` only for a repository-relative path and bounded range returned by indexed symbol metadata, and only when documented behavior is insufficient.
-
-Preserve overload-specific IDs and URLs. A search result is a candidate, not complete documentation. Do not fabricate a UID, document ID, source path, signature, or overload.
-
-When MCP is unavailable but HTTP access is possible, query `https://docs.dcs.aitsys.dev/_search?q=<query>`. Add `corpus=main` or `corpus=extensions` when the owning repository is known; omit it to search both. Use an exact module name from [references/modules.md](references/modules.md) with `module=<package>` only when narrowing further is useful.
-
-For Discord platform behavior—payloads, permissions, intents, Gateway events, rate limits, REST semantics, or application-command rules—consult the official Discord Documentation MCP at `https://docs.discord.com/mcp` when it is available. Clearly separate Discord's contract from DisCatSharp's representation of it.
-
-Read [references/evidence-and-fallbacks.md](references/evidence-and-fallbacks.md) when MCP is unavailable, results conflict with the installed version, or a lookup returns no match.
+For Discord payloads, permissions, intents, Gateway events, rate limits, or other platform rules, consult the official Discord docs or the official Discord MCP at `https://docs.discord.com/mcp` if connected. Distinguish Discord's contract from DisCatSharp's representation.
 
 ## Produce an answer
 
-- Use exact DisCatSharp names, signatures, packages, and namespaces supported by the evidence.
-- Give a minimal compile-ready example when code is requested. Include relevant intents, configuration, extension registration, dependency injection, and disposal/lifecycle details.
-- Explain which event or command model is being used. Do not casually mix ApplicationCommands and CommandsNext.
-- Preserve asynchronous behavior and cancellation. Do not introduce blocking `.Result` or `.Wait()` calls.
-- Mention version requirements, experimental status, required Discord configuration, and migration impact when relevant.
-- Link the most useful DisCatSharp page or exact overload. Avoid dumping search results without resolving them.
-- If evidence remains incomplete, say what was verified, what is inferred, and what the user should check. Never hide uncertainty behind plausible-looking code.
-
-## Common traps
-
-- Similar APIs in other Discord libraries are not interchangeable.
-- A type existing in the current documentation does not prove it exists in an older installed package.
-- Cache state can be partial and events may require intents.
-- Discord REST bucket FIFO and Gateway user-handler ordering are separate concerns.
-- Gateway cache mutation remains ordered, while user handlers are concurrent by default unless `GatewayAdvancedConfiguration.DispatchMode` uses `SequentialHandlers`.
-- Slash-command interactions have response deadlines and response/follow-up rules defined by Discord.
+- Use verified DisCatSharp names, namespaces, and signatures. A similarly named API from DSharpPlus, Discord.Net, or Pycord is insufficient evidence.
+- When code is requested, give a minimal compile-ready example for the project's version and hosting model. Include the required registration, auth, intents, and lifecycle details. Keep ApplicationCommands and CommandsNext examples in their own command model. Preserve async and cancellation.
+- Call out relevant version requirements, feature gates, or migration impact. For event questions, account for partial caches and concurrent user handlers by default. For interactions, account for the initial response deadline and follow-ups.
+- Link the relevant page or exact overload when available. If the evidence runs out, state what remains unverified.

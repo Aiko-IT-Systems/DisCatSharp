@@ -1,20 +1,10 @@
 # Evidence and fallbacks
 
-## Preferred evidence order
+## MCP unavailable
 
-1. The user's checked-out source, project files, restored assets, and installed package version.
-2. DisCatSharp MCP results from `https://docs.dcs.aitsys.dev/mcp`.
-3. Public HTTP search at `https://docs.dcs.aitsys.dev/_search?q=<query>` and the linked documentation pages. Add `corpus=main` or `corpus=extensions` to select one repository, or omit `corpus` to search both. The optional `module` parameter accepts exact package names from [modules.md](modules.md).
-4. Repository source at `https://github.com/Aiko-IT-Systems/DisCatSharp`.
-
-`discatsharp-ai.xml` is a generated Repomix snapshot for offline context and evaluation. It may be stale. Never prefer it over live files, an installed package, or the current MCP corpus.
-
-## No MCP connection
-
-- Continue with local evidence when the project is available.
-- Otherwise use public search and documentation if browsing is available.
-- If neither is available, explain how to connect the MCP and avoid producing unverified signatures.
-- Label any answer based only on general library knowledge as potentially version-sensitive.
+- Use public HTTP search at `https://docs.dcs.aitsys.dev/_search?q=<query>` and open the relevant result page. URL-encode the query. Add `corpus=main` or `corpus=extensions` to narrow by repository, or omit it to search both. The optional `module` parameter accepts the exact package name.
+- Use [DisCatSharp](https://github.com/Aiko-IT-Systems/DisCatSharp) or [DisCatSharp.Extensions](https://github.com/Aiko-IT-Systems/DisCatSharp.Extensions) source at the matching tag or commit when current docs cannot establish behavior for the user's version. `discatsharp-ai.xml` is a generated context snapshot and may be stale.
+- If local and public evidence are unavailable, give the documentation MCP URL (`https://docs.dcs.aitsys.dev/mcp`) if it helps. State which details could not be verified.
 
 ## Version conflict
 
@@ -27,8 +17,5 @@ If current documentation and the installed package disagree:
 
 ## No result
 
-- Try a short type/member name, a fully qualified name, and a natural-language description.
-- Remove trailing `()` only as a query variation; preserve the selected member signature in the answer.
-- Search the owning type, module, or conceptual topic.
-- Use official Discord documentation for the underlying protocol question.
-- Conclude that the API is unverified if no DisCatSharp evidence exists; never borrow another library's equivalent.
+- Retry with the owning type or a qualified name if the first query was ambiguous. Try the member name without trailing `()` if it failed to match, and preserve the selected overload in the answer.
+- Search the conceptual topic if the member name may have changed. If no evidence supports an exact DisCatSharp API for the user's version, report that gap.

@@ -4,14 +4,15 @@ Use the consuming project and current documentation to confirm package names and
 
 | Area | Primary package | Use it for |
 | --- | --- | --- |
-| Core | `DisCatSharp` | Clients, entities, events, Gateway state, REST operations, webhooks, and OAuth |
+| Core | `DisCatSharp` | Clients, entities, Gateway events and state, REST operations, outgoing webhooks, and `DiscordOAuth2Client` for OAuth protocol operations |
+| Social SDK and lobbies | `DisCatSharp` | `DiscordSocialSdkClient`. Use the bot-backed or OAuth access token constructor according to the operation's authorization requirements. |
 | Slash and context commands | `DisCatSharp.ApplicationCommands` | Application-command registration, handlers, checks, autocomplete, and interaction responses |
 | Prefix commands | `DisCatSharp.CommandsNext` | Text/prefix command parsing, converters, checks, and execution |
 | Interaction helpers | `DisCatSharp.Interactivity` | Waiters, pagination, polls, collectors, and component flows |
 | Configuration models | `DisCatSharp.Configuration` | Configuration abstractions shared with hosting integrations |
 | Generic Host | `DisCatSharp.Hosting` | Hosted services and host-builder integration |
 | Dependency injection | `DisCatSharp.Hosting.DependencyInjection` | Registering clients and extensions with Microsoft DI |
-| ASP.NET Core | `DisCatSharp.Hosting.AspNetCore` | ASP.NET Core-specific hosting integration |
+| ASP.NET Core | `DisCatSharp.Hosting.AspNetCore` | Ingress for HTTP interactions, incoming Discord webhook events, and OAuth callbacks. Optional DI integration for `DiscordSocialSdkClient`. |
 | Lavalink | `DisCatSharp.Lavalink` | External Lavalink node connections and audio players |
 | Native voice | `DisCatSharp.Voice` | Discord voice connections and audio transport |
 | Voice natives | `DisCatSharp.Voice.Natives` | Native voice dependencies distributed with Voice |
