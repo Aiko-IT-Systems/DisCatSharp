@@ -8,6 +8,7 @@ using DisCatSharp.Entities;
 using DisCatSharp.Enums;
 using DisCatSharp.EventArgs;
 using DisCatSharp.Net.Abstractions;
+using DisCatSharp.Net.Serialization;
 using DisCatSharp.Net.WebSocket;
 using DisCatSharp.Telemetry;
 
@@ -19,6 +20,63 @@ namespace DisCatSharp.Copilot.Tests.Store;
 
 public class StoreGatewayDispatchFollowupRegressionTests
 {
+	/// <summary>Checks that the bot join actor is optional and distinct from the message author.</summary>
+	[Fact]
+	public void MessageActor_DeserializesAndSerializesAsAnOptionalUser()
+	{
+		const string botJoin = """
+			{"id":"100","channel_id":"200","type":7,
+			 "author":{"id":"300","username":"joined-bot","discriminator":"0","bot":true},
+			 "actor":{"id":"400","username":"installer","discriminator":"0"}}
+			""";
+
+		var message = DiscordJson.DeserializeObject<DiscordMessage>(botJoin, null);
+		Assert.Equal(MessageType.GuildMemberJoin, message.MessageType);
+		Assert.Equal(300UL, message.Author.Id);
+		var actor = Assert.IsType<DiscordUser>(message.Actor);
+		Assert.Equal(400UL, actor.Id);
+		Assert.Equal("installer", actor.Username);
+		Assert.Equal(400UL, (ulong?)JObject.Parse(DiscordJson.SerializeObject(message))["actor"]?["id"]);
+
+		var ordinaryMessage = DiscordJson.DeserializeObject<DiscordMessage>("""{"id":"101","channel_id":"200","type":0}""", null);
+		Assert.Null(ordinaryMessage.Actor);
+		Assert.False(JObject.Parse(DiscordJson.SerializeObject(ordinaryMessage)).ContainsKey("actor"));
+	}
+
+	/// <summary>Checks that cached message updates retain omitted actors and snapshot the previous value.</summary>
+	[Fact]
+	public async Task MessageActor_CachedUpdateHonorsFieldPresence()
+	{
+		await using var client = CreateClient(config => config.Cache.MessageCacheSize = 10);
+		var cached = DiscordJson.DeserializeObject<DiscordMessage>(
+			"""{"id":"100","channel_id":"200","actor":{"id":"300","username":"installer","discriminator":"0"}}""", client);
+		client.MessageCache!.Add(cached);
+
+		MessageUpdateEventArgs? captured = null;
+		client.MessageUpdated += (_, args) =>
+		{
+			captured = args;
+			return Task.CompletedTask;
+		};
+
+		var partial = JObject.Parse("""{"id":"100","channel_id":"200","pinned":true}""");
+		await client.OnMessageUpdateEventAsync(partial.ToDiscordObject<DiscordMessage>(), partial, null!, null!, null!, null!);
+		Assert.Equal(300UL, captured?.Message.Actor?.Id);
+
+		var replacement = JObject.Parse(
+			"""{"id":"100","channel_id":"200","actor":{"id":"400","username":"new-actor","discriminator":"0"}}""");
+		await client.OnMessageUpdateEventAsync(replacement.ToDiscordObject<DiscordMessage>(), replacement, null!, null!, null!, null!);
+		Assert.Equal(300UL, captured?.MessageBefore?.Actor?.Id);
+		var actor = Assert.IsType<DiscordUser>(captured?.Message.Actor);
+		Assert.Equal(400UL, actor.Id);
+		Assert.Same(client, actor.Discord);
+
+		var cleared = JObject.Parse("""{"id":"100","channel_id":"200","actor":null}""");
+		await client.OnMessageUpdateEventAsync(cleared.ToDiscordObject<DiscordMessage>(), cleared, null!, null!, null!, null!);
+		Assert.Equal(400UL, captured?.MessageBefore?.Actor?.Id);
+		Assert.Null(cached.Actor);
+	}
+
 	[Fact]
 	public async Task MessageReactionHandlers_BackfillGuildIdsForFallbackMessages()
 	{

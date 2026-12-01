@@ -136,6 +136,7 @@ public class DiscordMessage : SnowflakeObject, IEquatable<DiscordMessage>
 		this.StickersInternal = [.. other.StickersInternal];
 
 		this.Author = other.Author;
+		this.Actor = other.Actor;
 		this.ChannelId = other.ChannelId;
 		this.Content = other.Content;
 		this.EditedTimestampRaw = other.EditedTimestampRaw;
@@ -209,6 +210,25 @@ public class DiscordMessage : SnowflakeObject, IEquatable<DiscordMessage>
 	/// </summary>
 	[JsonProperty("author", NullValueHandling = NullValueHandling.Ignore)]
 	public DiscordUser Author { get; internal set; }
+
+	/// <summary>
+	///     Gets the user Discord identifies as having triggered the message when that user differs from the author.
+	///     For a bot join system message, this is the user who added the bot. Returns <see langword="null"/>
+	///     when Discord does not provide an actor.
+	/// </summary>
+	[JsonProperty("actor", NullValueHandling = NullValueHandling.Ignore)]
+	public DiscordUser? Actor
+	{
+		get
+		{
+			// The message's client may be assigned after JSON deserialization.
+			if (field is not null && this.Discord is { } discord)
+				field.Discord = discord;
+
+			return field;
+		}
+		internal set;
+	}
 
 	[JsonProperty("member", NullValueHandling = NullValueHandling.Ignore)]
 	private TransportMember TRANSPORT_MEMBER { get; set; }

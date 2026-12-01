@@ -3324,6 +3324,8 @@ public sealed partial class DiscordClient
 			oldmsg = new(message);
 
 			guild = message.Channel?.Guild;
+			if (rawData.TryGetValue("actor", out _))
+				message.Actor = eventMessage.Actor;
 			if (rawData.TryGetValue("edited_timestamp", out _))
 				message.EditedTimestampRaw = eventMessage.EditedTimestampRaw;
 			if (rawData.TryGetValue("content", out _) && eventMessage.Content != null)

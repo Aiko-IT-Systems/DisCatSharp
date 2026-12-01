@@ -1,5 +1,6 @@
 DisCatSharp Release Notes
 
+	- Added `DiscordMessage.Actor` for the user who triggered a message, such as the user who added a bot in a guild join message.
 	- Scheduled REST and gateway request continuations asynchronously so callers cannot resume inline on their worker loops.
 	- Fixed voice-state updates failing in some time zones when an uncached member has no join timestamp.
 	- Added system channel flags for suppressing gaming leaderboard, guild space whiteboard, and guild space music notifications.
