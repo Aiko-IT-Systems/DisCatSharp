@@ -59,6 +59,12 @@ public sealed class DiscordRpcApplication : SnowflakeObject, IEquatable<DiscordR
 	[JsonProperty("verify_key")]
 	public string VerifyKey;
 
+	[JsonProperty("conjure_project_id")]
+	public ulong? ConjureProjectId;
+
+	[JsonProperty("vibegrations_project_id")]
+	public ulong? VibegrationsProjectId;
+
 	/// <summary>
 	///     Initializes a new instance of the <see cref="DiscordRpcApplication" /> class.
 	/// </summary>
