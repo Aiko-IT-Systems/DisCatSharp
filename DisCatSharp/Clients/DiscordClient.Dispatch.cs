@@ -2618,6 +2618,7 @@ public sealed partial class DiscordClient
 		mbr.GuildBannerHash = member.GuildBannerHash;
 		mbr.GuildAvatarDecorationData = member.GuildAvatarDecorationData;
 		mbr.GuildCollectibles = member.GuildCollectibles;
+		mbr.GamingLeaderboardData = member.GamingLeaderboardData;
 		mbr.Nickname = nick;
 		mbr.GuildPronouns = member.GuildPronouns;
 		mbr.IsPending = pending;
