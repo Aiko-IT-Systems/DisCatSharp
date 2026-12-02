@@ -93,6 +93,7 @@ public class DiscordMember : DiscordUser, IEquatable<DiscordMember>
 		this.GuildAvatarDecorationData = mbr.GuildAvatarDecorationData;
 		this.GuildCollectibles = mbr.GuildCollectibles;
 		this.GuildDisplayNameStyles = mbr.GuildDisplayNameStyles;
+		this.GamingLeaderboardData = mbr.GamingLeaderboardData;
 		if (mbr.User is not null)
 			this.ManualUser = new(mbr.User)
 			{
@@ -143,6 +144,12 @@ public class DiscordMember : DiscordUser, IEquatable<DiscordMember>
 	/// </summary>
 	[JsonProperty("display_name_styles", NullValueHandling = NullValueHandling.Ignore)]
 	public DiscordDisplayNameStyles? GuildDisplayNameStyles { get; internal set; }
+
+	/// <summary>
+	///     Gets the member's gaming leaderboard data in this guild, if provided.
+	/// </summary>
+	[JsonProperty("member_gaming_leaderboard_data", NullValueHandling = NullValueHandling.Ignore)]
+	public DiscordMemberGamingLeaderboardData? GamingLeaderboardData { get; internal set; }
 
 	/// <summary>
 	///     The color of this member's banner. Mutually exclusive with <see cref="GuildBannerHash" />.

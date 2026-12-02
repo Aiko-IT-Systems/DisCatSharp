@@ -5,7 +5,6 @@ using DisCatSharp.Entities;
 using DisCatSharp.Enums;
 
 using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 
 namespace DisCatSharp.Net.Abstractions;
 
@@ -149,8 +148,7 @@ internal class TransportMember : ObservableApiObject
 
 	/// <summary>
 	///     Gets the member's gaming leaderboard data.
-	///     The schema is undocumented, so it is kept as raw JSON.
 	/// </summary>
 	[JsonProperty("member_gaming_leaderboard_data", NullValueHandling = NullValueHandling.Ignore)]
-	public JToken? MemberGamingLeaderboardData { get; internal set; }
+	public DiscordMemberGamingLeaderboardData? GamingLeaderboardData { get; internal set; }
 }
