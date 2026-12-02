@@ -3,6 +3,7 @@ DisCatSharp Release Notes
 	- Added `DiscordMessage.Actor` for the user who triggered a message, such as the user who added a bot in a guild join message.
 	- Scheduled REST and gateway request continuations asynchronously so callers cannot resume inline on their worker loops.
 	- Fixed voice-state updates failing in some time zones when an uncached member has no join timestamp.
+	- Mapped the `member_gaming_leaderboard_data` guild member field so it is no longer reported as a missing API property.
 	- Added system channel flags for suppressing gaming leaderboard, guild space whiteboard, and guild space music notifications.
 	- Added Components V2 overflow menus and menu action items, including validation, interaction payload parsing, and action-row and section-accessory support.
 	- Added audio resources to received embeds and clarified when a referenced thread-starter message can be unavailable.
