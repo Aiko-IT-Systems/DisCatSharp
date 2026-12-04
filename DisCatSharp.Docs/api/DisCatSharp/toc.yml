@@ -140,6 +140,9 @@ items:
   - uid: DisCatSharp.Entities.DiscordApplication
     name: DiscordApplication
     type: Class
+  - uid: DisCatSharp.Entities.DiscordApplicationAgeRestriction
+    name: DiscordApplicationAgeRestriction
+    type: Class
   - uid: DisCatSharp.Entities.DiscordApplicationAsset
     name: DiscordApplicationAsset
     type: Class
@@ -544,6 +547,9 @@ items:
     type: Class
   - uid: DisCatSharp.Entities.DiscordMemberAuditLogEntry
     name: DiscordMemberAuditLogEntry
+    type: Class
+  - uid: DisCatSharp.Entities.DiscordMemberGamingLeaderboardData
+    name: DiscordMemberGamingLeaderboardData
     type: Class
   - uid: DisCatSharp.Entities.DiscordMemberVerificationAuditLogEntry
     name: DiscordMemberVerificationAuditLogEntry
@@ -1210,6 +1216,9 @@ items:
     type: Enum
   - uid: DisCatSharp.Enums.ForumPostSortOrder
     name: ForumPostSortOrder
+    type: Enum
+  - uid: DisCatSharp.Enums.GamingLeaderboardStat
+    name: GamingLeaderboardStat
     type: Enum
   - uid: DisCatSharp.Enums.GatewayCapabilities
     name: GatewayCapabilities

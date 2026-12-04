@@ -19,6 +19,10 @@ DisCatSharp uses a centralized **diagnostics sink** abstraction (`ILibraryDiagno
 -   When Sentry is disabled, a zero-cost no-op sink is used instead.
 -   Extension packages (e.g., `DisCatSharp.Lavalink`, `DisCatSharp.Voice`) can opt-in to the same sink via a source identifier.
 
+DisCatSharp constructs its own Sentry client and scope with SDK 7. Its diagnostics do not require `SentrySdk.Init`, `UseSentry`, or a Sentry logging provider. `AttachRecentLogEntries` controls the library breadcrumbs attached to diagnostic events.
+
+If your application also uses Sentry, upgrade its Sentry integration packages to the same SDK version and configure the application integration separately. In Sentry 7, logging providers no longer initialize the application SDK. Initialize it with `SentrySdk.Init` or the host's `UseSentry` integration and configure the DSN there. See the [Sentry .NET 7 upgrade notes](https://github.com/getsentry/sentry-dotnet/releases/tag/7.0.0#upgrading-from-6x) for configuration and structured logging changes.
+
 ### Core Components
 
 | Component                 | Purpose                                                         |
