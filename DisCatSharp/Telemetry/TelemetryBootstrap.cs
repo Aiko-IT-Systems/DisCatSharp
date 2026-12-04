@@ -72,7 +72,6 @@ internal static class TelemetryBootstrap
 			Release = release,
 			IsEnvironmentUser = false,
 			UseAsyncFileIO = true,
-			EnableScopeSync = true,
 			Debug = config.Telemetry.SentryDebug,
 			MaxBreadcrumbs = config.Telemetry.AttachRecentLogEntries ? 100 : 0
 		};
