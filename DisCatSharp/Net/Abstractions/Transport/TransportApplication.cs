@@ -411,4 +411,22 @@ internal sealed class TransportApplication : ObservableApiObject
 	/// </summary>
 	[JsonProperty("self_serve_name_change_enabled", NullValueHandling = NullValueHandling.Ignore)]
 	public bool SelfServeNameChangeEnabled { get; set; }
+
+	/// <summary>
+	///     Gets or sets the developer self labels for the application.
+	/// </summary>
+	[JsonProperty("developer_self_labels", NullValueHandling = NullValueHandling.Ignore)]
+	public List<string>? DeveloperSelfLabels { get; set; }
+
+	/// <summary>
+	///     Gets or sets the age restriction state for the application.
+	/// </summary>
+	[JsonProperty("age_restriction", NullValueHandling = NullValueHandling.Ignore)]
+	public DiscordApplicationAgeRestriction? AgeRestriction { get; set; }
+
+	/// <summary>
+	///     Gets or sets whether the developer self labels can be edited.
+	/// </summary>
+	[JsonProperty("can_edit_developer_self_labels", NullValueHandling = NullValueHandling.Ignore)]
+	public bool? CanEditDeveloperSelfLabels { get; set; }
 }

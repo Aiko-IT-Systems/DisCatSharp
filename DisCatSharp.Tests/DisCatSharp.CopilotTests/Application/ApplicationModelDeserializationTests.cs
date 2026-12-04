@@ -172,6 +172,35 @@ public class ApplicationModelDeserializationTests
 		Assert.Equal(["#FF0000", "#00FF00", "#0000FF"], user.VadColors?.Select(color => color.ToString()));
 	}
 
+	[Fact]
+	public void TransportApplicationPayload_MapsAgeRestrictionAndSelfLabels()
+	{
+		const string json = """
+		                    {
+		                      "id": "891436243903728565",
+		                      "name": "Wordle",
+		                      "description": "Official Wordle",
+		                      "developer_self_labels": ["label_a"],
+		                      "age_restriction": {
+		                        "status": "none",
+		                        "restricted_by_discord": false,
+		                        "restricted_by_developer": true
+		                      },
+		                      "can_edit_developer_self_labels": true
+		                    }
+		                    """;
+
+		var transport = Deserialize<TransportApplication>(json);
+
+		Assert.Empty(transport.AdditionalProperties);
+		Assert.Equal(["label_a"], transport.DeveloperSelfLabels);
+		Assert.NotNull(transport.AgeRestriction);
+		Assert.Equal("none", transport.AgeRestriction!.Status);
+		Assert.False(transport.AgeRestriction.RestrictedByDiscord);
+		Assert.True(transport.AgeRestriction.RestrictedByDeveloper);
+		Assert.True(transport.CanEditDeveloperSelfLabels);
+	}
+
 	private static T Deserialize<T>(string json)
 	{
 		var settings = new JsonSerializerSettings
