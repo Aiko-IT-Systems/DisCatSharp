@@ -160,7 +160,7 @@ public sealed class DiscordApplication : DiscordMessageApplication, IEquatable<D
 		this.EligibleOAuth2Scopes = tapp.EligibleOAuth2Scopes is { } scopes ? scopes.AsReadOnly() : new List<string>().AsReadOnly();
 		this.EmbeddedSurfaces = tapp.EmbeddedSurfaces is { } surfaces ? surfaces.AsReadOnly() : new List<int>().AsReadOnly();
 		this.SelfServeNameChangeEnabled = tapp.SelfServeNameChangeEnabled;
-		this.DeveloperSelfLabels = tapp.DeveloperSelfLabels is { } selfLabels ? selfLabels.AsReadOnly() : new List<string>().AsReadOnly();
+		this.DeveloperSelfLabels = tapp.DeveloperSelfLabels?.AsReadOnly();
 		this.AgeRestriction = tapp.AgeRestriction;
 		this.CanEditDeveloperSelfLabels = tapp.CanEditDeveloperSelfLabels;
 	}
@@ -511,8 +511,9 @@ public sealed class DiscordApplication : DiscordMessageApplication, IEquatable<D
 
 	/// <summary>
 	///     Gets the developer self labels for the application.
+	///     A null value means the application response did not include this field.
 	/// </summary>
-	public IReadOnlyList<string> DeveloperSelfLabels { get; internal set; } = [];
+	public IReadOnlyList<string>? DeveloperSelfLabels { get; internal set; }
 
 	/// <summary>
 	///     Gets the age restriction state for the application.
