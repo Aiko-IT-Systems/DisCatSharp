@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
+using DisCatSharp.Net.Serialization;
+
 using Newtonsoft.Json;
 
 namespace DisCatSharp.Entities;
@@ -11,6 +13,13 @@ namespace DisCatSharp.Entities;
 /// </summary>
 public sealed class DiscordOverflowMenuGroup
 {
+	/// <summary>
+	///     Initializes an incoming group without applying outbound constructor validation.
+	/// </summary>
+	[JsonConstructor]
+	internal DiscordOverflowMenuGroup()
+	{ }
+
 	/// <summary>
 	///     Constructs a group containing the supplied menu items.
 	/// </summary>
@@ -35,11 +44,12 @@ public sealed class DiscordOverflowMenuGroup
 	///     Gets the optional group heading.
 	/// </summary>
 	[JsonProperty("label", NullValueHandling = NullValueHandling.Ignore)]
-	public string? Label { get; }
+	public string? Label { get; internal set; }
 
 	/// <summary>
 	///     Gets the actions in the group.
 	/// </summary>
 	[JsonProperty("components")]
-	public IReadOnlyList<DiscordMenuActionItemComponent> Components { get; }
+	[JsonConverter(typeof(CompatibleComponentListJsonConverter<DiscordMenuActionItemComponent>))]
+	public IReadOnlyList<DiscordMenuActionItemComponent> Components { get; internal set; } = [];
 }

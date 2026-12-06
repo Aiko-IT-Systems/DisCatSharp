@@ -56,11 +56,13 @@ internal sealed class DiscordComponentJsonConverter : JsonConverter
 			ComponentType.Collapsible => new DiscordCollapsibleComponent(),
 			ComponentType.OverflowMenu => new DiscordOverflowMenuComponent(),
 			ComponentType.MenuActionItem => new DiscordMenuActionItemComponent(),
-			_ => new()
-			{
-				Type = type
-			}
+			_ => new DiscordComponent()
 		};
+
+		// An unmodeled accessory must still satisfy the section's strongly typed property.
+		// The inbound placement is known even if this build does not know the discriminator.
+		if (objectType == typeof(DiscordSectionAccessory) && cmp is not DiscordSectionAccessory)
+			cmp = new DiscordSectionAccessory();
 
 		// Populate the existing component with the values in the JObject. This avoids a recursive JsonConverter loop
 		using var jreader = job.CreateReader();

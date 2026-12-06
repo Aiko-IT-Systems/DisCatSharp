@@ -1,5 +1,6 @@
 DisCatSharp Release Notes
 
+	- Kept messages and modals readable when Discord sends unrecognized section accessories, label children, or entries in sections and overflow menus.
 	- Added Components V2 collapsibles for expandable groups of message components.
 	- Fixed webhook sends and edits to include the Components V2 flag and automatically opt in with `with_components=true`.
 	- Updated to Sentry SDK 7 while preserving per-client diagnostics

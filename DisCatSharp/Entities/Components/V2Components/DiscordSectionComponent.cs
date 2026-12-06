@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 
 using DisCatSharp.Enums;
+using DisCatSharp.Net.Serialization;
 
 using Newtonsoft.Json;
 
@@ -51,11 +52,13 @@ public sealed class DiscordSectionComponent : DiscordComponent, ICollapsibleItem
 	///     The components for the section.
 	/// </summary>
 	[JsonProperty("components", NullValueHandling = NullValueHandling.Ignore)]
+	[JsonConverter(typeof(CompatibleComponentListJsonConverter<DiscordTextDisplayComponent>))]
 	public List<DiscordTextDisplayComponent> Components { get; internal set; } = [];
 
 	/// <summary>
 	///     The accessory for the section.
 	///     Can be a <see cref="DiscordThumbnailComponent" />, <see cref="DiscordButtonComponent" />, or <see cref="DiscordOverflowMenuComponent" />.
+	///     Unrecognized inbound accessories are represented by their base <see cref="DiscordSectionAccessory" />.
 	/// </summary>
 	[JsonProperty("accessory", NullValueHandling = NullValueHandling.Ignore)]
 	public DiscordSectionAccessory Accessory { get; internal set; }
