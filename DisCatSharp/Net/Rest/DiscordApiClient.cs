@@ -6291,7 +6291,7 @@ public sealed class DiscordApiClient
 	/// <param name="builder">The builder.</param>
 	/// <param name="threadId">The thread_id.</param>
 	/// <param name="cancellationToken">A token to cancel the request.</param>
-	internal async Task<DiscordMessage> ExecuteWebhookAsync(ulong webhookId, string webhookToken, DiscordWebhookBuilder builder, string threadId, CancellationToken cancellationToken = default)
+	internal async Task<DiscordMessage> ExecuteWebhookAsync(ulong webhookId, string webhookToken, DiscordWebhookBuilder builder, string? threadId, CancellationToken cancellationToken = default)
 	{
 		builder.Validate();
 
@@ -6307,6 +6307,8 @@ public sealed class DiscordApiClient
 			flags |= MessageFlags.SuppressedEmbeds;
 		if (builder.NotificationsSuppressed)
 			flags |= MessageFlags.SuppressNotifications;
+		if (builder.IsComponentsV2)
+			flags |= MessageFlags.IsComponentsV2;
 		if (builder.IsVoiceMessage && !builder.IsComponentsV2)
 			flags |= MessageFlags.IsVoiceMessage;
 
@@ -6371,7 +6373,7 @@ public sealed class DiscordApiClient
 			}
 		}
 
-		if (!string.IsNullOrEmpty(builder.Content) || builder.Embeds?.Count > 0 || builder.Files?.Count > 0 || builder.IsTts || builder.Mentions?.Count > 0)
+		if (!string.IsNullOrEmpty(builder.Content) || builder.Embeds?.Count > 0 || builder.Files?.Count > 0 || builder.IsTts || builder.Mentions?.Count > 0 || builder.Components?.Count > 0)
 			values["payload_json"] = DiscordJson.SerializeObject(pld);
 
 		var route = $"{Endpoints.WEBHOOKS}/:webhook_id/:webhook_token";
@@ -6384,8 +6386,7 @@ public sealed class DiscordApiClient
 		var qub = Utilities.GetApiUriBuilderFor(path, this.Discord?.Configuration).AddParameter("wait", "true");
 		if (threadId != null)
 			qub.AddParameter("thread_id", threadId);
-		if (builder.WithComponents != null)
-			qub.AddParameter("with_components", builder.WithComponents.Value.ToString().ToLower());
+		AddWebhookComponentQuery(qub, builder);
 
 		var url = qub.Build();
 
@@ -6400,6 +6401,18 @@ public sealed class DiscordApiClient
 			foreach (var file in builder.Files.Where(x => x.ResetPositionTo.HasValue))
 				file.Stream.Position = file.ResetPositionTo.Value;
 		return ret;
+	}
+
+	/// <summary>
+	///     Adds the component opt-in for webhook requests, defaulting to enabled for Components V2 payloads.
+	/// </summary>
+	/// <param name="query">The webhook request's query builder.</param>
+	/// <param name="builder">The builder supplying the component payload and opt-in.</param>
+	private static void AddWebhookComponentQuery(QueryUriBuilder query, DiscordWebhookBuilder builder)
+	{
+		var withComponents = builder.WithComponents ?? (builder.IsComponentsV2 && builder.HasComponents ? true : (bool?)null);
+		if (withComponents.HasValue)
+			query.AddParameter("with_components", withComponents.Value ? "true" : "false");
 	}
 
 	/// <summary>
@@ -6463,7 +6476,7 @@ public sealed class DiscordApiClient
 	/// <param name="builder">The builder.</param>
 	/// <param name="threadId">The thread_id.</param>
 	/// <param name="cancellationToken">A token to cancel the request.</param>
-	internal async Task<DiscordMessage> EditWebhookMessageAsync(ulong webhookId, string webhookToken, string messageId, DiscordWebhookBuilder builder, string threadId, CancellationToken cancellationToken = default)
+	internal async Task<DiscordMessage> EditWebhookMessageAsync(ulong webhookId, string webhookToken, string messageId, DiscordWebhookBuilder builder, string? threadId, CancellationToken cancellationToken = default)
 	{
 		builder.Validate(true);
 
@@ -6490,6 +6503,20 @@ public sealed class DiscordApiClient
 
 		if (builder.Mentions is not null)
 			pld.Mentions = new(builder.Mentions, builder.Mentions.Count is not 0);
+
+		var route = $"{Endpoints.WEBHOOKS}/:webhook_id/:webhook_token{Endpoints.MESSAGES}/:message_id";
+		var bucket = this.Rest.GetBucket(RestRequestMethod.PATCH, route, new
+		{
+			webhook_id = webhookId,
+			webhook_token = webhookToken,
+			message_id = messageId
+		}, out var path);
+
+		var qub = Utilities.GetApiUriBuilderFor(path, this.Discord?.Configuration);
+		if (threadId != null)
+			qub.AddParameter("thread_id", threadId);
+		AddWebhookComponentQuery(qub, builder);
+		var url = qub.Build();
 
 		if (builder.Files?.Count > 0)
 		{
@@ -6522,19 +6549,6 @@ public sealed class DiscordApiClient
 			{
 				["payload_json"] = DiscordJson.SerializeObject(pld)
 			};
-			var route = $"{Endpoints.WEBHOOKS}/:webhook_id/:webhook_token{Endpoints.MESSAGES}/:message_id";
-			var bucket = this.Rest.GetBucket(RestRequestMethod.PATCH, route, new
-			{
-				webhook_id = webhookId,
-				webhook_token = webhookToken,
-				message_id = messageId
-			}, out var path);
-
-			var qub = Utilities.GetApiUriBuilderFor(path, this.Discord.Configuration);
-			if (threadId != null)
-				qub.AddParameter("thread_id", threadId);
-
-			var url = qub.Build();
 			var res = await this.DoMultipartAsync(this.Discord, bucket, url, RestRequestMethod.PATCH, route, values: values, files: builder.Files, cancellationToken: cancellationToken).ConfigureAwait(false);
 
 			var ret = DiscordJson.DeserializeObject<DiscordMessage>(res.Response, this.Discord);
@@ -6564,19 +6578,6 @@ public sealed class DiscordApiClient
 				pld.Attachments = attachments;
 			}
 
-			var route = $"{Endpoints.WEBHOOKS}/:webhook_id/:webhook_token{Endpoints.MESSAGES}/:message_id";
-			var bucket = this.Rest.GetBucket(RestRequestMethod.PATCH, route, new
-			{
-				webhook_id = webhookId,
-				webhook_token = webhookToken,
-				message_id = messageId
-			}, out var path);
-
-			var qub = Utilities.GetApiUriBuilderFor(path, this.Discord.Configuration);
-			if (threadId != null)
-				qub.AddParameter("thread_id", threadId);
-
-			var url = qub.Build();
 			var res = await this.DoRequestAsync(this.Discord, bucket, url, RestRequestMethod.PATCH, route, payload: DiscordJson.SerializeObject(pld), cancellationToken: cancellationToken).ConfigureAwait(false);
 
 			var ret = DiscordJson.DeserializeObject<DiscordMessage>(res.Response, this.Discord);
