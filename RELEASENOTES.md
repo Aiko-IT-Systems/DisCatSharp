@@ -3,10 +3,12 @@ DisCatSharp Release Notes
 	- Added Components V2 collapsibles for expandable groups of message components.
 	- Fixed webhook sends and edits to include the Components V2 flag and automatically opt in with `with_components=true`.
 	- Updated to Sentry SDK 7 while preserving per-client diagnostics
+	- Added age-restriction metadata, nullable developer self-labels, and their editability flag to `DiscordApplication`.
+	- Added optional project IDs to `DiscordRpcApplication`.
+	- Added `DiscordMember.GamingLeaderboardData` for the member's last winning stat, value, week, and streak, as well as the stat and week they currently lead. The data is populated from Discord's member payloads and refreshed on guild member updates.
 	- Added `DiscordMessage.Actor` for the user who triggered a message, such as the user who added a bot in a guild join message.
 	- Scheduled REST and gateway request continuations asynchronously so callers cannot resume inline on their worker loops.
 	- Fixed voice-state updates failing in some time zones when an uncached member has no join timestamp.
-	- Added `DiscordMember.GamingLeaderboardData` (`member_gaming_leaderboard_data`) with the `GamingLeaderboardStat` enum, so the field is no longer reported as a missing API property.
 	- Added system channel flags for suppressing gaming leaderboard, guild space whiteboard, and guild space music notifications.
 	- Added Components V2 overflow menus and menu action items, including validation, interaction payload parsing, and action-row and section-accessory support.
 	- Added audio resources to received embeds and clarified when a referenced thread-starter message can be unavailable.
