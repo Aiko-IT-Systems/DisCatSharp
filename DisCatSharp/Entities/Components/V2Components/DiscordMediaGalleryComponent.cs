@@ -11,7 +11,7 @@ namespace DisCatSharp.Entities;
 /// <summary>
 ///     Represents a media gallery component.
 /// </summary>
-public sealed class DiscordMediaGalleryComponent : DiscordComponent
+public sealed class DiscordMediaGalleryComponent : DiscordComponent, ICollapsibleItemComponent
 {
 	/// <summary>
 	///     Constructs a new <see cref="DiscordMediaGalleryComponent" />.

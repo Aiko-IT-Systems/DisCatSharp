@@ -116,6 +116,11 @@ public enum ComponentType
 	Checkbox = 23,
 
 	/// <summary>
+	///     An expandable group of message components.
+	/// </summary>
+	Collapsible = 24,
+
+	/// <summary>
 	///     An interactive overflow menu containing grouped menu action items.
 	/// </summary>
 	OverflowMenu = 25,

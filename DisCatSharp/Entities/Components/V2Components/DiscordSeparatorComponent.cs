@@ -9,7 +9,7 @@ namespace DisCatSharp.Entities;
 /// <summary>
 ///     Represents a separator component.
 /// </summary>
-public sealed class DiscordSeparatorComponent : DiscordComponent
+public sealed class DiscordSeparatorComponent : DiscordComponent, ICollapsibleItemComponent
 {
 	/// <summary>
 	///     Constructs a new <see cref="DiscordSeparatorComponent" />.

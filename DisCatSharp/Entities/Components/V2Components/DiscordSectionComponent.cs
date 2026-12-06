@@ -11,7 +11,7 @@ namespace DisCatSharp.Entities;
 /// <summary>
 ///     Represents a section component.
 /// </summary>
-public sealed class DiscordSectionComponent : DiscordComponent
+public sealed class DiscordSectionComponent : DiscordComponent, ICollapsibleItemComponent
 {
 	/// <summary>
 	///     Constructs a new <see cref="DiscordSectionComponent" />.

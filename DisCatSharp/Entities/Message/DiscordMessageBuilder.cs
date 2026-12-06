@@ -621,29 +621,8 @@ public sealed class DiscordMessageBuilder : DisCatSharpBuilder
 			return;
 		}
 
-		if (component is DiscordActionRowComponent row)
-		{
-			foreach (var child in row.Components)
-				ModifyComponentRecursive(child, customId, modifyAction);
-		}
-		else if (component is DiscordOverflowMenuComponent menu)
-		{
-			foreach (var child in menu.GetChildren())
-				ModifyComponentRecursive(child, customId, modifyAction);
-		}
-		else if (component is DiscordContainerComponent cont)
-		{
-			foreach (var child in cont.Components)
-				ModifyComponentRecursive(child, customId, modifyAction);
-		}
-		else if (component is DiscordSectionComponent sec)
-		{
-			foreach (var child in sec.Components)
-				ModifyComponentRecursive(child, customId, modifyAction);
-
-			if (sec.Accessory != null)
-				ModifyComponentRecursive(sec.Accessory, customId, modifyAction);
-		}
+		foreach (var child in component.GetChildren())
+			ModifyComponentRecursive(child, customId, modifyAction);
 	}
 
 	/// <summary>
@@ -660,29 +639,8 @@ public sealed class DiscordMessageBuilder : DisCatSharpBuilder
 			return;
 		}
 
-		if (component is DiscordActionRowComponent row)
-		{
-			foreach (var child in row.Components)
-				ModifyComponentRecursive(child, id, modifyAction);
-		}
-		else if (component is DiscordOverflowMenuComponent menu)
-		{
-			foreach (var child in menu.GetChildren())
-				ModifyComponentRecursive(child, id, modifyAction);
-		}
-		else if (component is DiscordContainerComponent cont)
-		{
-			foreach (var child in cont.Components)
-				ModifyComponentRecursive(child, id, modifyAction);
-		}
-		else if (component is DiscordSectionComponent sec)
-		{
-			foreach (var child in sec.Components)
-				ModifyComponentRecursive(child, id, modifyAction);
-
-			if (sec.Accessory != null)
-				ModifyComponentRecursive(sec.Accessory, id, modifyAction);
-		}
+		foreach (var child in component.GetChildren())
+			ModifyComponentRecursive(child, id, modifyAction);
 	}
 
 	/// <summary>
@@ -731,27 +689,10 @@ public sealed class DiscordMessageBuilder : DisCatSharpBuilder
 			if (shouldSet)
 				item.Disabled = disabled;
 		}
-		else if (component is DiscordActionRowComponent row)
+		else
 		{
-			foreach (var child in row.Components)
+			foreach (var child in component.GetChildren())
 				SetComponentStateRecursive(child, disabled, ids, customIds, all);
-		}
-		else if (component is DiscordOverflowMenuComponent menu)
-		{
-			foreach (var child in menu.GetChildren())
-				SetComponentStateRecursive(child, disabled, ids, customIds, all);
-		}
-		else if (component is DiscordContainerComponent cont)
-		{
-			foreach (var child in cont.Components)
-				SetComponentStateRecursive(child, disabled, ids, customIds, all);
-		}
-		else if (component is DiscordSectionComponent sec)
-		{
-			foreach (var child in sec.Components)
-				SetComponentStateRecursive(child, disabled, ids, customIds, all);
-			if (sec.Accessory is not null)
-				SetComponentStateRecursive(sec.Accessory, disabled, ids, customIds, all);
 		}
 	}
 

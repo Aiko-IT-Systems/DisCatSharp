@@ -9,7 +9,7 @@ namespace DisCatSharp.Entities;
 /// <summary>
 ///     Represents a file display component.
 /// </summary>
-public sealed class DiscordFileDisplayComponent : DiscordComponent
+public sealed class DiscordFileDisplayComponent : DiscordComponent, ICollapsibleItemComponent
 {
 	/// <summary>
 	///     Constructs a new <see cref="DiscordFileDisplayComponent" />.

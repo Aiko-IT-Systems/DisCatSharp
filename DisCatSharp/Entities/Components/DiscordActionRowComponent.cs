@@ -11,7 +11,7 @@ namespace DisCatSharp.Entities;
 ///     <para>Represents an action row holding interactable components like <see cref="DiscordButtonComponent" />, <see cref="DiscordOverflowMenuComponent" />, and <see cref="DiscordBaseSelectComponent" />.</para>
 ///     <para>Can hold up to 5 components.</para>
 /// </summary>
-public sealed class DiscordActionRowComponent : DiscordComponent
+public sealed class DiscordActionRowComponent : DiscordComponent, ICollapsibleItemComponent
 {
 	[JsonProperty("components", NullValueHandling = NullValueHandling.Ignore)]
 	private List<DiscordComponent> _components;

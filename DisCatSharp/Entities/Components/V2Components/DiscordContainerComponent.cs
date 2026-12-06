@@ -44,15 +44,7 @@ public sealed class DiscordContainerComponent : DiscordComponent
 	public DiscordContainerComponent(IEnumerable<DiscordComponent> components, bool? spoiler = null, DiscordColor? accentColor = null)
 		: this()
 	{
-		var comps = components.ToList();
-		if (comps.Count > 39)
-			throw new ArgumentException("You can only have up to 39 components in a container.");
-
-		List<ComponentType> allowedTypes = [ComponentType.ActionRow, ComponentType.TextDisplay, ComponentType.Section, ComponentType.MediaGallery, ComponentType.Separator, ComponentType.File];
-		if (comps.Any(c => !allowedTypes.Contains(c.Type)))
-			throw new ArgumentException("All components must be of type ActionRow, TextDisplay, Section, MediaGallery, Separator, or File.");
-
-		this.Components = [.. comps];
+		this.AddComponents(components);
 		this.Spoiler = spoiler;
 		this.AccentColor = accentColor;
 	}
@@ -109,9 +101,9 @@ public sealed class DiscordContainerComponent : DiscordComponent
 		if (this.Components.Count + comps.Count > 39)
 			throw new ArgumentException("You can only have up to 39 components in a container.");
 
-		List<ComponentType> allowedTypes = [ComponentType.ActionRow, ComponentType.TextDisplay, ComponentType.Section, ComponentType.MediaGallery, ComponentType.Separator, ComponentType.File];
-		if (comps.Any(c => !allowedTypes.Contains(c.Type)))
-			throw new ArgumentException("All components must be of type ActionRow, TextDisplay, Section, MediaGallery, Separator, or File.");
+		if (comps.Any(c => c?.Type is not (ComponentType.ActionRow or ComponentType.TextDisplay or ComponentType.Section
+			or ComponentType.MediaGallery or ComponentType.Separator or ComponentType.File or ComponentType.Collapsible)))
+			throw new ArgumentException("All components must be of type ActionRow, TextDisplay, Section, MediaGallery, Separator, File, or Collapsible.", nameof(components));
 
 		this.Components = [.. this.Components, .. comps];
 		return this;
@@ -127,17 +119,7 @@ public sealed class DiscordContainerComponent : DiscordComponent
 	///     of the allowed types.
 	/// </exception>
 	public DiscordContainerComponent AddComponent(DiscordComponent component)
-	{
-		if (this.Components.Count > 39)
-			throw new ArgumentException("You can only have up to 39 components in a container.");
-
-		List<ComponentType> allowedTypes = [ComponentType.ActionRow, ComponentType.TextDisplay, ComponentType.Section, ComponentType.MediaGallery, ComponentType.Separator, ComponentType.File];
-		if (!allowedTypes.Contains(component.Type))
-			throw new ArgumentException("All components must be of type ActionRow, TextDisplay, Section, MediaGallery, Separator, or File.");
-
-		this.Components = [.. this.Components, component];
-		return this;
-	}
+		=> this.AddComponents([component]);
 
 	/// <summary>
 	///     Assigns a unique id to this component.

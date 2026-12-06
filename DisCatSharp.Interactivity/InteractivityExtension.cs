@@ -151,16 +151,8 @@ public class InteractivityExtension : BaseExtension, IDisposable
 		if (message.Components.Count is 0)
 			throw new ArgumentException("Provided message does not contain any components.");
 
-		if (message.Flags.HasValue && message.Flags.Value.HasMessageFlag(MessageFlags.IsComponentsV2))
-		{
-			if (message.Components.OfType<DiscordContainerComponent>().SelectMany(c => c.Components.OfType<DiscordActionRowComponent>().SelectMany(c => c.Components)).All(c => c.Type != ComponentType.Button))
-				throw new ArgumentException("Message does not contain any button components.");
-		}
-		else
-		{
-			if (message.Components.OfType<DiscordActionRowComponent>().SelectMany(c => c.Components).All(c => c.Type != ComponentType.Button))
-				throw new ArgumentException("Message does not contain any button components.");
-		}
+		if (GetMessageComponents(message).All(c => c.Type != ComponentType.Button))
+			throw new ArgumentException("Message does not contain any button components.");
 
 		var res = await this._componentEventWaiter
 			.WaitForMatchAsync(new(message,
@@ -169,6 +161,27 @@ public class InteractivityExtension : BaseExtension, IDisposable
 					buttons.Any(b => b.CustomId == c.Id), token)).ConfigureAwait(false);
 
 		return new(res is null, res);
+	}
+
+	/// <summary>
+	///     Gets the components to inspect when waiting for a button or select interaction.
+	/// </summary>
+	/// <param name="message">The message containing the components.</param>
+	private static IEnumerable<DiscordComponent> GetMessageComponents(DiscordMessage message)
+		=> message.Flags.HasValue && message.Flags.Value.HasMessageFlag(MessageFlags.IsComponentsV2)
+			? message.Components.SelectMany(EnumerateComponents)
+			: message.Components.OfType<DiscordActionRowComponent>().SelectMany(row => row.Components);
+
+	/// <summary>
+	///     Enumerates a component and all of its descendants in message order.
+	/// </summary>
+	/// <param name="component">The component to enumerate.</param>
+	private static IEnumerable<DiscordComponent> EnumerateComponents(DiscordComponent component)
+	{
+		yield return component;
+		foreach (var child in component.GetChildren())
+			foreach (var descendant in EnumerateComponents(child))
+				yield return descendant;
 	}
 
 	/// <summary>
@@ -264,22 +277,10 @@ public class InteractivityExtension : BaseExtension, IDisposable
 		if (message.Components.Count == 0)
 			throw new ArgumentException("Provided message does not contain any components.");
 
-		string[]? ids = null;
+		if (GetMessageComponents(message).All(c => c.Type != ComponentType.Button))
+			throw new ArgumentException("Message does not contain any button components.");
 
-		if (message.Flags.HasValue && message.Flags.Value.HasMessageFlag(MessageFlags.IsComponentsV2))
-		{
-			if (message.Components.OfType<DiscordContainerComponent>().SelectMany(c => c.Components.OfType<DiscordActionRowComponent>().SelectMany(c => c.Components)).All(c => c.Type != ComponentType.Button))
-				throw new ArgumentException("Message does not contain any button components.");
-
-			ids = [.. message.Components.OfType<DiscordContainerComponent>().SelectMany(c => c.Components.OfType<DiscordActionRowComponent>().SelectMany(c => c.Components)).Select(c => c.CustomId)];
-		}
-		else
-		{
-			if (message.Components.OfType<DiscordActionRowComponent>().SelectMany(c => c.Components).All(c => c.Type != ComponentType.Button))
-				throw new ArgumentException("Message does not contain any button components.");
-
-			ids = [.. message.Components.OfType<DiscordActionRowComponent>().SelectMany(c => c.Components).Select(c => c.CustomId)];
-		}
+		var ids = GetMessageComponents(message).Where(c => c.Type == ComponentType.Button).Select(c => c.CustomId).ToArray();
 
 		var result =
 			await this
@@ -332,16 +333,8 @@ public class InteractivityExtension : BaseExtension, IDisposable
 			throw new ArgumentException("Provided message does not contain any components.");
 
 
-		if (message.Flags.HasValue && message.Flags.Value.HasMessageFlag(MessageFlags.IsComponentsV2))
-		{
-			if (message.Components.OfType<DiscordContainerComponent>().SelectMany(c => c.Components.OfType<DiscordActionRowComponent>().SelectMany(c => c.Components)).All(c => c.Type != ComponentType.Button))
-				throw new ArgumentException("Message does not contain any button components.");
-		}
-		else
-		{
-			if (message.Components.OfType<DiscordActionRowComponent>().SelectMany(c => c.Components).All(c => c.Type != ComponentType.Button))
-				throw new ArgumentException("Message does not contain any button components.");
-		}
+		if (GetMessageComponents(message).All(c => c.Type != ComponentType.Button))
+			throw new ArgumentException("Message does not contain any button components.");
 
 		var result = await this
 			._componentEventWaiter
@@ -393,22 +386,11 @@ public class InteractivityExtension : BaseExtension, IDisposable
 			throw new ArgumentException("Provided message does not contain any components.");
 
 
-		if (message.Flags.HasValue && message.Flags.Value.HasMessageFlag(MessageFlags.IsComponentsV2))
-		{
-			if (message.Components.OfType<DiscordContainerComponent>().SelectMany(c => c.Components.OfType<DiscordActionRowComponent>().SelectMany(c => c.Components)).All(c => c.Type != ComponentType.Button))
-				throw new ArgumentException("Message does not contain any button components.");
+		if (GetMessageComponents(message).All(c => c.Type != ComponentType.Button))
+			throw new ArgumentException("Message does not contain any button components.");
 
-			if (message.Components.OfType<DiscordContainerComponent>().SelectMany(c => c.Components.OfType<DiscordActionRowComponent>().SelectMany(c => c.Components)).OfType<DiscordButtonComponent>().All(c => c.CustomId != id))
-				throw new ArgumentException($"Message does not contain button with Id of '{id}'.");
-		}
-		else
-		{
-			if (message.Components.OfType<DiscordActionRowComponent>().SelectMany(c => c.Components).All(c => c.Type != ComponentType.Button))
-				throw new ArgumentException("Message does not contain any button components.");
-
-			if (message.Components.OfType<DiscordActionRowComponent>().SelectMany(c => c.Components).OfType<DiscordButtonComponent>().All(c => c.CustomId != id))
-				throw new ArgumentException($"Message does not contain button with Id of '{id}'.");
-		}
+		if (GetMessageComponents(message).OfType<DiscordButtonComponent>().All(c => c.CustomId != id))
+			throw new ArgumentException($"Message does not contain button with Id of '{id}'.");
 
 		var result = await this
 			._componentEventWaiter
@@ -444,16 +426,8 @@ public class InteractivityExtension : BaseExtension, IDisposable
 		if (message.Components.Count is 0)
 			throw new ArgumentException("Provided message does not contain any components.");
 
-		if (message.Flags.HasValue && message.Flags.Value.HasMessageFlag(MessageFlags.IsComponentsV2))
-		{
-			if (message.Components.OfType<DiscordContainerComponent>().SelectMany(c => c.Components.OfType<DiscordActionRowComponent>().SelectMany(c => c.Components)).All(c => c.Type != ComponentType.Button))
-				throw new ArgumentException("Message does not contain any button components.");
-		}
-		else
-		{
-			if (message.Components.OfType<DiscordActionRowComponent>().SelectMany(c => c.Components).All(c => c.Type != ComponentType.Button))
-				throw new ArgumentException("Message does not contain any button components.");
-		}
+		if (GetMessageComponents(message).All(c => c.Type != ComponentType.Button))
+			throw new ArgumentException("Message does not contain any button components.");
 
 		var result = await this
 			._componentEventWaiter
@@ -490,16 +464,8 @@ public class InteractivityExtension : BaseExtension, IDisposable
 		if (message.Author != this.Client.CurrentUser)
 			throw new InvalidOperationException("Interaction events are only sent to the application that created them.");
 
-		if (message.Flags.HasValue && message.Flags.Value.HasMessageFlag(MessageFlags.IsComponentsV2))
-		{
-			if (message.Components.OfType<DiscordContainerComponent>().SelectMany(c => c.Components.OfType<DiscordActionRowComponent>().SelectMany(c => c.Components)).All(c => c.Type != selectType))
-				throw new ArgumentException("Message does not contain any select components.");
-		}
-		else
-		{
-			if (message.Components.OfType<DiscordActionRowComponent>().SelectMany(c => c.Components).All(c => c.Type != selectType))
-				throw new ArgumentException("Message does not contain any select components.");
-		}
+		if (GetMessageComponents(message).All(c => c.Type != selectType))
+			throw new ArgumentException("Message does not contain any select components.");
 
 		var result = await this
 			._componentEventWaiter
@@ -545,22 +511,11 @@ public class InteractivityExtension : BaseExtension, IDisposable
 		if (message.Components.Count is 0)
 			throw new ArgumentException("Provided message does not contain any components.");
 
-		if (message.Flags.HasValue && message.Flags.Value.HasMessageFlag(MessageFlags.IsComponentsV2))
-		{
-			if (message.Components.OfType<DiscordContainerComponent>().SelectMany(c => c.Components.OfType<DiscordActionRowComponent>().SelectMany(c => c.Components)).All(c => c.Type != selectType))
-				throw new ArgumentException("Message does not contain any select components.");
+		if (GetMessageComponents(message).All(c => c.Type != selectType))
+			throw new ArgumentException("Message does not contain any select components.");
 
-			if (message.Components.OfType<DiscordContainerComponent>().SelectMany(c => c.Components.OfType<DiscordActionRowComponent>().SelectMany(c => c.Components)).OfType<DiscordBaseSelectComponent>().All(c => c.CustomId != id))
-				throw new ArgumentException($"Message does not contain select with Id of '{id}'.");
-		}
-		else
-		{
-			if (message.Components.OfType<DiscordActionRowComponent>().SelectMany(c => c.Components).All(c => c.Type != selectType))
-				throw new ArgumentException("Message does not contain any select components.");
-
-			if (message.Components.OfType<DiscordActionRowComponent>().SelectMany(c => c.Components).OfType<DiscordBaseSelectComponent>().All(c => c.CustomId != id))
-				throw new ArgumentException($"Message does not contain select with Id of '{id}'.");
-		}
+		if (GetMessageComponents(message).OfType<DiscordBaseSelectComponent>().All(c => c.CustomId != id))
+			throw new ArgumentException($"Message does not contain select with Id of '{id}'.");
 
 		var result = await this
 			._componentEventWaiter
@@ -605,22 +560,11 @@ public class InteractivityExtension : BaseExtension, IDisposable
 		if (message.Components.Count is 0)
 			throw new ArgumentException("Provided message does not contain any components.");
 
-		if (message.Flags.HasValue && message.Flags.Value.HasMessageFlag(MessageFlags.IsComponentsV2))
-		{
-			if (message.Components.OfType<DiscordContainerComponent>().SelectMany(c => c.Components.OfType<DiscordActionRowComponent>().SelectMany(c => c.Components)).All(c => c.Type != selectType))
-				throw new ArgumentException("Message does not contain any select components.");
+		if (GetMessageComponents(message).All(c => c.Type != selectType))
+			throw new ArgumentException("Message does not contain any select components.");
 
-			if (message.Components.OfType<DiscordContainerComponent>().SelectMany(c => c.Components.OfType<DiscordActionRowComponent>().SelectMany(c => c.Components)).OfType<DiscordBaseSelectComponent>().All(c => c.CustomId != id))
-				throw new ArgumentException($"Message does not contain select with Id of '{id}'.");
-		}
-		else
-		{
-			if (message.Components.OfType<DiscordActionRowComponent>().SelectMany(c => c.Components).All(c => c.Type != selectType))
-				throw new ArgumentException("Message does not contain any select components.");
-
-			if (message.Components.OfType<DiscordActionRowComponent>().SelectMany(c => c.Components).OfType<DiscordBaseSelectComponent>().All(c => c.CustomId != id))
-				throw new ArgumentException($"Message does not contain select with Id of '{id}'.");
-		}
+		if (GetMessageComponents(message).OfType<DiscordBaseSelectComponent>().All(c => c.CustomId != id))
+			throw new ArgumentException($"Message does not contain select with Id of '{id}'.");
 
 		var result = await this
 			._componentEventWaiter

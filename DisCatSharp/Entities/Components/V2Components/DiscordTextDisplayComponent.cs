@@ -7,7 +7,7 @@ namespace DisCatSharp.Entities;
 /// <summary>
 ///     Represents a text display component.
 /// </summary>
-public sealed class DiscordTextDisplayComponent : DiscordComponent
+public sealed class DiscordTextDisplayComponent : DiscordComponent, ICollapsibleItemComponent
 {
 	/// <summary>
 	///     Constructs a new <see cref="DiscordTextDisplayComponent" />.

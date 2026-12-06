@@ -1,5 +1,6 @@
 DisCatSharp Release Notes
 
+	- Added Components V2 collapsibles for expandable groups of message components.
 	- Updated to Sentry SDK 7 while preserving per-client diagnostics
 	- Added `DiscordMessage.Actor` for the user who triggered a message, such as the user who added a bot in a guild join message.
 	- Scheduled REST and gateway request continuations asynchronously so callers cannot resume inline on their worker loops.

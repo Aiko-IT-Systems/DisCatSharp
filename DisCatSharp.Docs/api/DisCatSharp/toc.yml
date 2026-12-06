@@ -266,6 +266,12 @@ items:
   - uid: DisCatSharp.Entities.DiscordClientStatus
     name: DiscordClientStatus
     type: Class
+  - uid: DisCatSharp.Entities.DiscordCollapsibleComponent
+    name: DiscordCollapsibleComponent
+    type: Class
+  - uid: DisCatSharp.Entities.DiscordCollapsibleItem
+    name: DiscordCollapsibleItem
+    type: Class
   - uid: DisCatSharp.Entities.DiscordCollectibles
     name: DiscordCollectibles
     type: Class
@@ -908,6 +914,9 @@ items:
   - uid: DisCatSharp.Entities.GuildFeaturesEnum
     name: GuildFeaturesEnum
     type: Enum
+  - uid: DisCatSharp.Entities.ICollapsibleItemComponent
+    name: ICollapsibleItemComponent
+    type: Interface
   - uid: DisCatSharp.Entities.ILabelComponent
     name: ILabelComponent
     type: Interface
