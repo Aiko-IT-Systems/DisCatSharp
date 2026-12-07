@@ -131,7 +131,7 @@ public enum ComponentType
 	MenuActionItem = 26,
 
 	/// <summary>
-	///     An experimental color picker for modal labels.
+	///     A color picker for modals.
 	/// </summary>
 	ColorPicker = 28
 }

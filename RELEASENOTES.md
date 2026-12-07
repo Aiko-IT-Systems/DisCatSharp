@@ -1,5 +1,6 @@
 DisCatSharp Release Notes
 
+	- Added experimental Components V2 thumbnail sizing for section accessories. Discord API support is not yet confirmed.
 	- Added experimental modal color picker support: optional defaults and nullable submitted RGB colors.
 	- Kept messages and modals readable when Discord sends unrecognized section accessories, label children, or entries in sections and overflow menus.
 	- Added Components V2 collapsibles for expandable groups of message components.

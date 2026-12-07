@@ -78,10 +78,11 @@ public sealed class DiscordSectionComponent : DiscordComponent, ICollapsibleItem
 	/// <param name="url">The thumbnail url.</param>
 	/// <param name="description">The description of the thumbnail.</param>
 	/// <param name="spoiler">Whether this thumbnail should be marked as spoiler.</param>
+	/// <param name="size">The requested thumbnail display size.</param>
 	/// <returns>The current <see cref="DiscordSectionComponent" />.</returns>
-	public DiscordSectionComponent WithThumbnailComponent(string url, string? description = null, bool? spoiler = null)
+	public DiscordSectionComponent WithThumbnailComponent(string url, string? description = null, bool? spoiler = null, ThumbnailSize? size = null)
 	{
-		this.Accessory = new DiscordThumbnailComponent(url, description, spoiler);
+		this.Accessory = new DiscordThumbnailComponent(url, description, spoiler, size);
 		return this;
 	}
 
