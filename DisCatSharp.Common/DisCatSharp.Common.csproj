@@ -33,8 +33,8 @@
 		<PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.0" />
 		<PackageReference Include="Microsoft.Extensions.Logging" Version="11.0.0" />
 		<PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="11.0.0" />
-		<PackageReference Include="Microsoft.Maui.Graphics" Version="11.0.10" />
-		<PackageReference Include="Microsoft.Maui.Graphics.Skia" Version="11.0.10" />
+		<PackageReference Include="Microsoft.Maui.Graphics" Version="11.0.20" />
+		<PackageReference Include="Microsoft.Maui.Graphics.Skia" Version="11.0.20" />
 		<PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
 		<PackageReference Include="System.Collections.Immutable" Version="11.0.0" />
 		<PackageReference Include="System.Diagnostics.DiagnosticSource" Version="11.0.0" />
