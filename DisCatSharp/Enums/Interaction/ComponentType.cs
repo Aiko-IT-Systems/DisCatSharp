@@ -128,5 +128,10 @@ public enum ComponentType
 	/// <summary>
 	///     An action in an overflow menu.
 	/// </summary>
-	MenuActionItem = 26
+	MenuActionItem = 26,
+
+	/// <summary>
+	///     An experimental color picker for modal labels.
+	/// </summary>
+	ColorPicker = 28
 }

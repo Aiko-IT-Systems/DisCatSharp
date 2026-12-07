@@ -56,6 +56,7 @@ internal sealed class DiscordComponentJsonConverter : JsonConverter
 			ComponentType.Collapsible => new DiscordCollapsibleComponent(),
 			ComponentType.OverflowMenu => new DiscordOverflowMenuComponent(),
 			ComponentType.MenuActionItem => new DiscordMenuActionItemComponent(),
+			ComponentType.ColorPicker => new DiscordColorPickerComponent(),
 			_ => new DiscordComponent()
 		};
 

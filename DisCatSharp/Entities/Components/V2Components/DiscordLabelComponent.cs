@@ -108,6 +108,16 @@ public sealed class DiscordLabelComponent : DiscordComponent
 	}
 
 	/// <summary>
+	///     Sets the color picker for the label.
+	/// </summary>
+	/// <param name="component">The color picker to attach to the label.</param>
+	public DiscordLabelComponent WithColorPickerComponent(DiscordColorPickerComponent component)
+	{
+		this.Component = component;
+		return this;
+	}
+
+	/// <summary>
 	///     The label.
 	/// </summary>
 	[JsonProperty("label")]
@@ -126,7 +136,7 @@ public sealed class DiscordLabelComponent : DiscordComponent
 	public ILabelComponent Component { get; internal set; }
 
 	/// <summary>
-	///     Helper to determine the type of component attached to the label (e.g., <see cref="DiscordTextInputComponent"/>, <see cref="DiscordBaseSelectComponent"/>, <see cref="DiscordRadioGroupComponent"/>, <see cref="DiscordCheckboxGroupComponent"/>, <see cref="DiscordCheckboxComponent"/>, or <see cref="DiscordFileUploadComponent"/>).
+	///     Helper to determine the type of component attached to the label (e.g., <see cref="DiscordTextInputComponent"/>, <see cref="DiscordBaseSelectComponent"/>, <see cref="DiscordRadioGroupComponent"/>, <see cref="DiscordCheckboxGroupComponent"/>, <see cref="DiscordCheckboxComponent"/>, <see cref="DiscordFileUploadComponent"/>, or <see cref="DiscordColorPickerComponent"/>).
 	/// </summary>
 	[JsonIgnore]
 	public ComponentType SubComponentType

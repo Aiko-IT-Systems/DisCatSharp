@@ -278,6 +278,9 @@ items:
   - uid: DisCatSharp.Entities.DiscordColor
     name: DiscordColor
     type: Struct
+  - uid: DisCatSharp.Entities.DiscordColorPickerComponent
+    name: DiscordColorPickerComponent
+    type: Class
   - uid: DisCatSharp.Entities.DiscordComponent
     name: DiscordComponent
     type: Class
