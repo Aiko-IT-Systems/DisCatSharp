@@ -99,6 +99,15 @@ public class DiscordGuild : SnowflakeObject, IEquatable<DiscordGuild>
 		=> !string.IsNullOrWhiteSpace(this.IconHash) ? $"{DiscordDomain.GetDomain(CoreDomain.DiscordCdn).Url}{Endpoints.ICONS}/{this.Id.ToString(CultureInfo.InvariantCulture)}/{this.IconHash}.{(this.IconHash.StartsWith("a_", StringComparison.Ordinal) ? "gif" : "png")}?size=1024" : null;
 
 	/// <summary>
+	///     Gets the guild icon in the requested CDN image format.
+	/// </summary>
+	/// <param name="format">The image format, or <see cref="MediaFormat.Auto" /> to choose automatically.</param>
+	/// <param name="size">The optional image size, a power of two from 16 to 4096.</param>
+	/// <returns>The image URL, or <see langword="null" /> if the image is not set.</returns>
+	public string? GetIconUrl(MediaFormat format, ushort? size = 1024)
+		=> DiscordCdnImage.FromHash($"{Endpoints.ICONS}/{this.Id.ToString(CultureInfo.InvariantCulture)}", this.IconHash, format, size, supportsAnimation: true);
+
+	/// <summary>
 	///     Gets the guild splash's hash.
 	/// </summary>
 	[JsonProperty("splash", NullValueHandling = NullValueHandling.Ignore)]
@@ -112,6 +121,15 @@ public class DiscordGuild : SnowflakeObject, IEquatable<DiscordGuild>
 		=> !string.IsNullOrWhiteSpace(this.SplashHash) ? $"{DiscordDomain.GetDomain(CoreDomain.DiscordCdn).Url}{Endpoints.SPLASHES}/{this.Id.ToString(CultureInfo.InvariantCulture)}/{this.SplashHash}.png?size=1024" : null;
 
 	/// <summary>
+	///     Gets the guild invite splash in the requested CDN image format.
+	/// </summary>
+	/// <param name="format">The image format, or <see cref="MediaFormat.Auto" /> to choose automatically.</param>
+	/// <param name="size">The optional image size, a power of two from 16 to 4096.</param>
+	/// <returns>The image URL, or <see langword="null" /> if the image is not set.</returns>
+	public string? GetSplashUrl(MediaFormat format, ushort? size = 1024)
+		=> DiscordCdnImage.FromHash($"{Endpoints.SPLASHES}/{this.Id.ToString(CultureInfo.InvariantCulture)}", this.SplashHash, format, size);
+
+	/// <summary>
 	///     Gets the guild discovery splash's hash.
 	/// </summary>
 	[JsonProperty("discovery_splash", NullValueHandling = NullValueHandling.Ignore)]
@@ -123,6 +141,15 @@ public class DiscordGuild : SnowflakeObject, IEquatable<DiscordGuild>
 	[JsonIgnore, RequiresFeature(Attributes.Features.Discoverable)]
 	public string? DiscoverySplashUrl
 		=> !string.IsNullOrWhiteSpace(this.DiscoverySplashHash) ? $"{DiscordDomain.GetDomain(CoreDomain.DiscordCdn).Url}{Endpoints.GUILD_DISCOVERY_SPLASHES}/{this.Id.ToString(CultureInfo.InvariantCulture)}/{this.DiscoverySplashHash}.png?size=1024" : null;
+
+	/// <summary>
+	///     Gets the guild discovery splash in the requested CDN image format.
+	/// </summary>
+	/// <param name="format">The image format, or <see cref="MediaFormat.Auto" /> to choose automatically.</param>
+	/// <param name="size">The optional image size, a power of two from 16 to 4096.</param>
+	/// <returns>The image URL, or <see langword="null" /> if the image is not set.</returns>
+	public string? GetDiscoverySplashUrl(MediaFormat format, ushort? size = 1024)
+		=> DiscordCdnImage.FromHash($"{Endpoints.GUILD_DISCOVERY_SPLASHES}/{this.Id.ToString(CultureInfo.InvariantCulture)}", this.DiscoverySplashHash, format, size);
 
 	/// <summary>
 	///     Gets the guild home header's hash.
@@ -659,6 +686,15 @@ public class DiscordGuild : SnowflakeObject, IEquatable<DiscordGuild>
 	[JsonIgnore]
 	public string? BannerUrl
 		=> !string.IsNullOrWhiteSpace(this.BannerHash) ? $"{DiscordDomain.GetDomain(CoreDomain.DiscordCdn).Uri}{Endpoints.BANNERS}/{this.Id.ToString(CultureInfo.InvariantCulture)}/{this.BannerHash}.{(this.BannerHash.StartsWith("a_", StringComparison.Ordinal) ? "gif" : "png")}" : null;
+
+	/// <summary>
+	///     Gets the guild banner in the requested CDN image format.
+	/// </summary>
+	/// <param name="format">The image format, or <see cref="MediaFormat.Auto" /> to choose automatically.</param>
+	/// <param name="size">The optional image size, a power of two from 16 to 4096.</param>
+	/// <returns>The image URL, or <see langword="null" /> if the image is not set.</returns>
+	public string? GetBannerUrl(MediaFormat format, ushort? size = null)
+		=> DiscordCdnImage.FromHash($"{Endpoints.BANNERS}/{this.Id.ToString(CultureInfo.InvariantCulture)}", this.BannerHash, format, size, supportsAnimation: true);
 
 	/// <summary>
 	///     Whether this guild has the community feature enabled.

@@ -1,5 +1,7 @@
 DisCatSharp Release Notes
 
+	- Added AVIF detection and opt-in CDN formats for avatars, banners, guild images, custom emoji, and other supported assets.
+	- Exposed the application's bot user separately from its icon and Rich Presence invite cover, and corrected the CDN host for GIF stickers.
 	- Added experimental Components V2 thumbnail sizing for section accessories. Discord API support is not yet confirmed.
 	- Added experimental modal color picker support: optional defaults and nullable submitted RGB colors.
 	- Kept messages and modals readable when Discord sends unrecognized section accessories, label children, or entries in sections and overflow menus.

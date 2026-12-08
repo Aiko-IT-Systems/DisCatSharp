@@ -50,10 +50,10 @@ internal sealed class TransportApplication : ObservableApiObject
 	public string Summary { get; set; }
 
 	/// <summary>
-	///     Gets the bot user.
+	///     Gets the bot user included in this response, if any.
 	/// </summary>
 	[JsonProperty("bot", NullValueHandling = NullValueHandling.Ignore)]
-	public TransportUser Bot { get; set; }
+	public TransportUser? Bot { get; set; }
 
 	/// <summary>
 	///     Whether the bot is public.

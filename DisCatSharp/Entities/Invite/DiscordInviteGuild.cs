@@ -39,6 +39,15 @@ public class DiscordInviteGuild : SnowflakeObject
 		=> !string.IsNullOrWhiteSpace(this.IconHash) ? $"{DiscordDomain.GetDomain(CoreDomain.DiscordCdn).Url}{Endpoints.ICONS}/{this.Id.ToString(CultureInfo.InvariantCulture)}/{this.IconHash}.jpg" : null;
 
 	/// <summary>
+	///     Gets the guild icon in the requested CDN image format.
+	/// </summary>
+	/// <param name="format">The image format, or <see cref="MediaFormat.Auto" /> to choose automatically.</param>
+	/// <param name="size">The optional image size, a power of two from 16 to 4096.</param>
+	/// <returns>The image URL, or <see langword="null" /> if the image is not set.</returns>
+	public string? GetIconUrl(MediaFormat format, ushort? size = null)
+		=> DiscordCdnImage.FromHash($"{Endpoints.ICONS}/{this.Id.ToString(CultureInfo.InvariantCulture)}", this.IconHash, format, size, supportsAnimation: true);
+
+	/// <summary>
 	///     Gets the hash of guild's invite splash.
 	/// </summary>
 	[JsonProperty("splash", NullValueHandling = NullValueHandling.Ignore)]
@@ -52,6 +61,15 @@ public class DiscordInviteGuild : SnowflakeObject
 		=> !string.IsNullOrWhiteSpace(this.SplashHash) ? $"{DiscordDomain.GetDomain(CoreDomain.DiscordCdn).Url}{Endpoints.SPLASHES}/{this.Id.ToString(CultureInfo.InvariantCulture)}/{this.SplashHash}.jpg" : null;
 
 	/// <summary>
+	///     Gets the guild invite splash in the requested CDN image format.
+	/// </summary>
+	/// <param name="format">The image format, or <see cref="MediaFormat.Auto" /> to choose automatically.</param>
+	/// <param name="size">The optional image size, a power of two from 16 to 4096.</param>
+	/// <returns>The image URL, or <see langword="null" /> if the image is not set.</returns>
+	public string? GetSplashUrl(MediaFormat format, ushort? size = null)
+		=> DiscordCdnImage.FromHash($"{Endpoints.SPLASHES}/{this.Id.ToString(CultureInfo.InvariantCulture)}", this.SplashHash, format, size);
+
+	/// <summary>
 	///     Gets the guild's banner hash, when applicable.
 	/// </summary>
 	[JsonProperty("banner", NullValueHandling = NullValueHandling.Ignore)]
@@ -63,6 +81,15 @@ public class DiscordInviteGuild : SnowflakeObject
 	[JsonIgnore]
 	public string BannerUrl
 		=> !string.IsNullOrWhiteSpace(this.Banner) ? $"{DiscordDomain.GetDomain(CoreDomain.DiscordCdn).Url}{Endpoints.BANNERS}/{this.Id}/{this.Banner}" : null;
+
+	/// <summary>
+	///     Gets the guild banner in the requested CDN image format.
+	/// </summary>
+	/// <param name="format">The image format, or <see cref="MediaFormat.Auto" /> to choose automatically.</param>
+	/// <param name="size">The optional image size, a power of two from 16 to 4096.</param>
+	/// <returns>The image URL, or <see langword="null" /> if the image is not set.</returns>
+	public string? GetBannerUrl(MediaFormat format, ushort? size = null)
+		=> DiscordCdnImage.FromHash($"{Endpoints.BANNERS}/{this.Id.ToString(CultureInfo.InvariantCulture)}", this.Banner, format, size, supportsAnimation: true);
 
 	/// <summary>
 	///     Gets the guild description, when applicable.

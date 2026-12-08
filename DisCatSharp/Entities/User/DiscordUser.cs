@@ -156,6 +156,15 @@ public class DiscordUser : SnowflakeObject, IEquatable<DiscordUser>
 		=> string.IsNullOrWhiteSpace(this.BannerHash) ? null : $"{DiscordDomain.GetDomain(CoreDomain.DiscordCdn).Url}{Endpoints.BANNERS}/{this.Id.ToString(CultureInfo.InvariantCulture)}/{this.BannerHash}.{(this.BannerHash.StartsWith("a_", StringComparison.Ordinal) ? "gif" : "png")}?size=4096";
 
 	/// <summary>
+	///     Gets the user's profile banner in the requested CDN image format.
+	/// </summary>
+	/// <param name="format">The image format, or <see cref="MediaFormat.Auto" /> to choose automatically.</param>
+	/// <param name="size">The optional image size, a power of two from 16 to 4096.</param>
+	/// <returns>The image URL, or <see langword="null" /> if the image is not set.</returns>
+	public string? GetBannerUrl(MediaFormat format, ushort? size = 4096)
+		=> DiscordCdnImage.FromHash($"{Endpoints.BANNERS}/{this.Id.ToString(CultureInfo.InvariantCulture)}", this.BannerHash, format, size, supportsAnimation: true);
+
+	/// <summary>
 	///     Gets the user's banner hash. Mutually exclusive with <see cref="BannerColor" />.
 	/// </summary>
 	[JsonProperty("banner", NullValueHandling = NullValueHandling.Ignore)]
@@ -427,19 +436,19 @@ public class DiscordUser : SnowflakeObject, IEquatable<DiscordUser>
 	/// <summary>
 	///     Gets the user's avatar URL, in requested format and size.
 	/// </summary>
-	/// <param name="fmt">Format of the avatar to get.</param>
-	/// <param name="size">Maximum size of the avatar. Must be a power of two, minimum 16, maximum 2048.</param>
+	/// <param name="fmt">Format of the avatar to get. AVIF preserves animation when the avatar is animated.</param>
+	/// <param name="size">Maximum size of the avatar. Must be a power of two, minimum 16, maximum 4096.</param>
 	/// <returns>URL of the user's avatar.</returns>
 	public string GetAvatarUrl(MediaFormat fmt, ushort size = 1024)
 	{
 		if (fmt is MediaFormat.Unknown)
 			throw new ArgumentException("You must specify valid image format.", nameof(fmt));
 
-		if (size is < 16 or > 2048)
+		if (size is < 16 or > 4096)
 			throw new ArgumentOutOfRangeException(nameof(size));
 
 		var log = Math.Log(size, 2);
-		if (log < 4 || log > 11 || log % 1 is not 0)
+		if (log < 4 || log > 12 || log % 1 is not 0)
 			throw new ArgumentOutOfRangeException(nameof(size));
 
 		var sfmt = fmt switch
@@ -448,6 +457,7 @@ public class DiscordUser : SnowflakeObject, IEquatable<DiscordUser>
 			MediaFormat.Jpeg => "jpg",
 			MediaFormat.Png => "png",
 			MediaFormat.WebP => "webp",
+			MediaFormat.Avif => "avif",
 			MediaFormat.Auto => !string.IsNullOrWhiteSpace(this.AvatarHash) ? this.AvatarHash.StartsWith("a_", StringComparison.Ordinal) ? "gif" : "png" : "png",
 			_ => throw new ArgumentOutOfRangeException(nameof(fmt))
 		};
@@ -455,8 +465,13 @@ public class DiscordUser : SnowflakeObject, IEquatable<DiscordUser>
 		if (!string.IsNullOrWhiteSpace(this.AvatarHash))
 		{
 			var id = this.Id.ToString(CultureInfo.InvariantCulture);
-			return $"{DiscordDomain.GetDomain(CoreDomain.DiscordCdn).Url}{Endpoints.AVATARS}/{id}/{this.AvatarHash}.{sfmt}?size={ssize}";
+			var animated = fmt is MediaFormat.Avif && this.AvatarHash.StartsWith("a_", StringComparison.Ordinal) ? "&animated=true" : string.Empty;
+			return $"{DiscordDomain.GetDomain(CoreDomain.DiscordCdn).Url}{Endpoints.AVATARS}/{id}/{this.AvatarHash}.{sfmt}?size={ssize}{animated}";
 		}
+
+		// Discord only serves default avatars as PNG.
+		if (fmt is MediaFormat.Avif)
+			return this.DefaultAvatarUrl;
 
 		var type = (this.DiscriminatorInt % 5).ToString(CultureInfo.InvariantCulture);
 		return $"{DiscordDomain.GetDomain(CoreDomain.DiscordCdn).Url}{Endpoints.EMBED}{Endpoints.AVATARS}/{type}.{sfmt}?size={ssize}";

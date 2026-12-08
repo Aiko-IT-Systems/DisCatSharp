@@ -34,6 +34,15 @@ public sealed class DiscordGuildProfile : SnowflakeObject
 		=> !string.IsNullOrWhiteSpace(this.IconHash) ? $"{DiscordDomain.GetDomain(CoreDomain.DiscordCdn).Url}{Endpoints.ICONS}/{this.Id.ToString(CultureInfo.InvariantCulture)}/{this.IconHash}.{(this.IconHash.StartsWith("a_", StringComparison.Ordinal) ? "gif" : "png")}?size=1024" : null;
 
 	/// <summary>
+	///     Gets the guild icon in the requested CDN image format.
+	/// </summary>
+	/// <param name="format">The image format, or <see cref="MediaFormat.Auto" /> to choose automatically.</param>
+	/// <param name="size">The optional image size, a power of two from 16 to 4096.</param>
+	/// <returns>The image URL, or <see langword="null" /> if the image is not set.</returns>
+	public string? GetIconUrl(MediaFormat format, ushort? size = 1024)
+		=> DiscordCdnImage.FromHash($"{Endpoints.ICONS}/{this.Id.ToString(CultureInfo.InvariantCulture)}", this.IconHash, format, size, supportsAnimation: true);
+
+	/// <summary>
 	///     Gets the guild banner's hash.
 	/// </summary>
 	[JsonProperty("banner", NullValueHandling = NullValueHandling.Ignore)]
@@ -45,6 +54,15 @@ public sealed class DiscordGuildProfile : SnowflakeObject
 	[JsonIgnore]
 	public string? BannerUrl
 		=> !string.IsNullOrWhiteSpace(this.BannerHash) ? $"{DiscordDomain.GetDomain(CoreDomain.DiscordCdn).Uri}{Endpoints.BANNERS}/{this.Id.ToString(CultureInfo.InvariantCulture)}/{this.BannerHash}.{(this.BannerHash.StartsWith("a_", StringComparison.Ordinal) ? "gif" : "png")}" : null;
+
+	/// <summary>
+	///     Gets the guild banner in the requested CDN image format.
+	/// </summary>
+	/// <param name="format">The image format, or <see cref="MediaFormat.Auto" /> to choose automatically.</param>
+	/// <param name="size">The optional image size, a power of two from 16 to 4096.</param>
+	/// <returns>The image URL, or <see langword="null" /> if the image is not set.</returns>
+	public string? GetBannerUrl(MediaFormat format, ushort? size = null)
+		=> DiscordCdnImage.FromHash($"{Endpoints.BANNERS}/{this.Id.ToString(CultureInfo.InvariantCulture)}", this.BannerHash, format, size, supportsAnimation: true);
 
 	/// <summary>
 	///     Gets the guild custom banner's hash.

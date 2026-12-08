@@ -65,6 +65,15 @@ public class DiscordInviteRole : SnowflakeObject
 		=> !string.IsNullOrWhiteSpace(this.IconHash) ? $"{DiscordDomain.GetDomain(CoreDomain.DiscordCdn).Url}{Endpoints.ROLE_ICONS}/{this.Id.ToString(CultureInfo.InvariantCulture)}/{this.IconHash}.png?size=64" : null;
 
 	/// <summary>
+	///     Gets the role icon in the requested CDN image format.
+	/// </summary>
+	/// <param name="format">The image format, or <see cref="MediaFormat.Auto" /> to choose automatically.</param>
+	/// <param name="size">The optional image size, a power of two from 16 to 4096.</param>
+	/// <returns>The image URL, or <see langword="null" /> if the image is not set.</returns>
+	public string? GetIconUrl(MediaFormat format, ushort? size = 64)
+		=> DiscordCdnImage.FromHash($"{Endpoints.ROLE_ICONS}/{this.Id.ToString(CultureInfo.InvariantCulture)}", this.IconHash, format, size);
+
+	/// <summary>
 	///     Gets the unicode emoji of the role.
 	/// </summary>
 	[JsonProperty("unicode_emoji", NullValueHandling = NullValueHandling.Ignore)]

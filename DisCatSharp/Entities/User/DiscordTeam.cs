@@ -42,6 +42,15 @@ public sealed class DiscordTeam : SnowflakeObject, IEquatable<DiscordTeam>
 		=> !string.IsNullOrWhiteSpace(this.IconHash) ? $"{DiscordDomain.GetDomain(CoreDomain.DiscordCdn).Url}{Endpoints.TEAM_ICONS}/{this.Id.ToString(CultureInfo.InvariantCulture)}/{this.IconHash}.png?size=1024" : null!;
 
 	/// <summary>
+	///     Gets the team icon in the requested CDN image format.
+	/// </summary>
+	/// <param name="format">The image format, or <see cref="MediaFormat.Auto" /> to choose automatically.</param>
+	/// <param name="size">The optional image size, a power of two from 16 to 4096.</param>
+	/// <returns>The image URL, or <see langword="null" /> if the image is not set.</returns>
+	public string? GetIconUrl(MediaFormat format, ushort? size = 1024)
+		=> DiscordCdnImage.FromHash($"{Endpoints.TEAM_ICONS}/{this.Id.ToString(CultureInfo.InvariantCulture)}", this.IconHash, format, size);
+
+	/// <summary>
 	///     Gets the owner of the team.
 	/// </summary>
 	public DiscordUser Owner { get; internal set; }

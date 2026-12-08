@@ -44,6 +44,7 @@ public sealed class DiscordApplication : DiscordMessageApplication, IEquatable<D
 		this.Id = tapp.Id;
 		this.Name = tapp.Name;
 		this.IconHash = tapp.IconHash;
+		this.Bot = tapp.Bot is { } bot ? new DiscordUser(bot) { Discord = tapp.Discord } : null;
 		this.Description = tapp.Description;
 		this.Summary = tapp.Summary;
 
@@ -180,6 +181,15 @@ public sealed class DiscordApplication : DiscordMessageApplication, IEquatable<D
 			: null;
 
 	/// <summary>
+	///     Gets the application icon in the requested CDN image format.
+	/// </summary>
+	/// <param name="format">The image format, or <see cref="MediaFormat.Auto" /> to choose automatically.</param>
+	/// <param name="size">The optional image size, a power of two from 16 to 4096.</param>
+	/// <returns>The image URL, or <see langword="null" /> if the image is not set.</returns>
+	public string? GetIconUrl(MediaFormat format, ushort? size = 1024)
+		=> DiscordCdnImage.FromHash($"{Endpoints.APP_ICONS}/{this.Id.ToString(CultureInfo.InvariantCulture)}", this.IconHash, format, size);
+
+	/// <summary>
 	///     Gets the application's icon hash.
 	/// </summary>
 	public string? IconHash { get; internal set; }
@@ -220,6 +230,12 @@ public sealed class DiscordApplication : DiscordMessageApplication, IEquatable<D
 	public DiscordUser Owner { get; internal set; }
 
 	/// <summary>
+	///     Gets the application's bot user, if included in the response. Its profile avatar and banner
+	///     are independent of the application's <see cref="Icon" /> and <see cref="CoverImageUrl" />.
+	/// </summary>
+	public DiscordUser? Bot { get; internal set; }
+
+	/// <summary>
 	///     Gets whether this application's bot user requires code grant.
 	/// </summary>
 	public bool? RequiresCodeGrant { get; internal set; }
@@ -245,17 +261,24 @@ public sealed class DiscordApplication : DiscordMessageApplication, IEquatable<D
 	public string? TeamName { get; internal set; }
 
 	/// <summary>
-	///     Gets the hash of the application's cover image.
+	///     Gets the hash of the application's default Rich Presence invite cover image.
 	/// </summary>
 	public string? CoverImageHash { get; internal set; }
 
 	/// <summary>
-	///     Gets this application's cover image URL.
+	///     Gets the application's default Rich Presence invite cover image URL.
 	/// </summary>
 	public override string? CoverImageUrl
-		=> !string.IsNullOrWhiteSpace(this.CoverImageHash)
-			? $"{DiscordDomain.GetDomain(CoreDomain.DiscordCdn).Url}{Endpoints.APP_ICONS}/{this.Id.ToString(CultureInfo.InvariantCulture)}/{this.CoverImageHash}.png?size=1024"
-			: null;
+		=> this.GetCoverImageUrl(MediaFormat.Png);
+
+	/// <summary>
+	///     Gets the application's default Rich Presence invite cover in the requested CDN image format.
+	/// </summary>
+	/// <param name="format">The image format, or <see cref="MediaFormat.Auto" /> to choose automatically.</param>
+	/// <param name="size">The optional image size, a power of two from 16 to 4096.</param>
+	/// <returns>The image URL, or <see langword="null" /> if the image is not set.</returns>
+	public string? GetCoverImageUrl(MediaFormat format, ushort? size = 1024)
+		=> DiscordCdnImage.FromHash($"{Endpoints.APP_ICONS}/{this.Id.ToString(CultureInfo.InvariantCulture)}", this.CoverImageHash, format, size);
 
 	/// <summary>
 	///     Gets the team which owns this application.
@@ -539,11 +562,12 @@ public sealed class DiscordApplication : DiscordMessageApplication, IEquatable<D
 		=> e is not null && (ReferenceEquals(this, e) || this.Id == e.Id);
 
 	/// <summary>
-	///     Gets the application's cover image URL, in requested format and size.
+	///     Gets the application's Rich Presence invite cover URL. For a bot profile avatar, use <see cref="Bot" /> instead.
 	/// </summary>
 	/// <param name="fmt">Format of the image to get.</param>
 	/// <param name="size">Maximum size of the cover image. Must be a power of two, minimum 16, maximum 2048.</param>
 	/// <returns>URL of the application's cover image.</returns>
+	[DiscordDeprecated("Use GetCoverImageUrl for the application cover, or Bot.GetAvatarUrl for the bot avatar.")]
 	public string? GetAvatarUrl(MediaFormat fmt, ushort size = 1024)
 	{
 		if (fmt == MediaFormat.Unknown)
@@ -556,18 +580,18 @@ public sealed class DiscordApplication : DiscordMessageApplication, IEquatable<D
 		if (log < 4 || log > 11 || log % 1 is not 0)
 			throw new ArgumentOutOfRangeException(nameof(size));
 
-		var sfmt = "";
-		sfmt = fmt switch
+		var sfmt = fmt switch
 		{
 			MediaFormat.Gif => "gif",
 			MediaFormat.Jpeg => "jpg",
 			MediaFormat.Auto or MediaFormat.Png => "png",
 			MediaFormat.WebP => "webp",
+			MediaFormat.Avif => "avif",
 			_ => throw new ArgumentOutOfRangeException(nameof(fmt))
 		};
 		var ssize = size.ToString(CultureInfo.InvariantCulture);
 		return !string.IsNullOrWhiteSpace(this.CoverImageHash)
-			? $"{DiscordDomain.GetDomain(CoreDomain.DiscordCdn).Url}{Endpoints.AVATARS}/{this.Id.ToString(CultureInfo.InvariantCulture)}/{this.IconHash}.{sfmt}?size={ssize}"
+			? $"{DiscordDomain.GetDomain(CoreDomain.DiscordCdn).Url}{Endpoints.APP_ICONS}/{this.Id.ToString(CultureInfo.InvariantCulture)}/{this.CoverImageHash}.{sfmt}?size={ssize}"
 			: null;
 	}
 
@@ -701,6 +725,15 @@ public sealed class DiscordApplicationAsset : DiscordAsset, IEquatable<DiscordAp
 	/// </summary>
 	public override Uri Url
 		=> new($"{DiscordDomain.GetDomain(CoreDomain.DiscordCdn).Url}{Endpoints.APP_ASSETS}/{this.Application.Id.ToString(CultureInfo.InvariantCulture)}/{this.Id}.png");
+
+	/// <summary>
+	///     Gets the application asset in the requested CDN image format.
+	/// </summary>
+	/// <param name="format">The image format, or <see cref="MediaFormat.Auto" /> for PNG.</param>
+	/// <param name="size">The optional image size, a power of two from 16 to 4096.</param>
+	/// <returns>The application asset URL.</returns>
+	public Uri GetUrl(MediaFormat format, ushort? size = null)
+		=> new(DiscordCdnImage.Create($"{Endpoints.APP_ASSETS}/{this.Application.Id.ToString(CultureInfo.InvariantCulture)}/{this.Id}", format, size));
 
 	/// <summary>
 	///     Checks whether this <see cref="DiscordApplicationAsset" /> is equal to another

@@ -79,6 +79,24 @@ public partial class DiscordEmoji : SnowflakeObject, IEquatable<DiscordEmoji>
 				: $"{DiscordDomain.GetDomain(CoreDomain.DiscordCdn).Url}{Endpoints.EMOJIS}/{this.Id.ToString(CultureInfo.InvariantCulture)}.png";
 
 	/// <summary>
+	///     Gets the CDN URL of a custom emoji, preserving animation in WebP or AVIF when available.
+	/// </summary>
+	/// <param name="format">The image format, or <see cref="MediaFormat.Auto" /> for the default format.</param>
+	/// <param name="size">The optional image size, a power of two from 16 to 4096.</param>
+	/// <returns>The custom emoji URL.</returns>
+	/// <exception cref="InvalidOperationException">The emoji is a Unicode emoji and has no CDN URL.</exception>
+	public string GetUrl(MediaFormat format, ushort? size = null)
+	{
+		if (this.Id is 0)
+			throw new InvalidOperationException("Cannot get URL of unicode emojis.");
+
+		if (format is MediaFormat.Auto)
+			format = this.IsAnimated ? MediaFormat.WebP : MediaFormat.Png;
+
+		return DiscordCdnImage.Create($"{Endpoints.EMOJIS}/{this.Id.ToString(CultureInfo.InvariantCulture)}", format, size, supportsAnimation: true, isAnimated: this.IsAnimated);
+	}
+
+	/// <summary>
 	///     Gets the unicode version of this emoji.
 	/// </summary>
 	/// <exception cref="InvalidOperationException">Thrown if emoji is not a unicode emoji.</exception>

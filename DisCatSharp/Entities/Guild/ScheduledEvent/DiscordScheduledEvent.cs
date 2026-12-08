@@ -98,6 +98,15 @@ public class DiscordScheduledEvent : SnowflakeObject, IEquatable<DiscordSchedule
 		=> !string.IsNullOrWhiteSpace(this.CoverImageHash) ? $"{DiscordDomain.GetDomain(CoreDomain.DiscordCdn).Uri}{Endpoints.GUILD_EVENTS}/{this.Id.ToString(CultureInfo.InvariantCulture)}/{this.CoverImageHash}.png" : null;
 
 	/// <summary>
+	///     Gets the scheduled event cover in the requested CDN image format.
+	/// </summary>
+	/// <param name="format">The image format, or <see cref="MediaFormat.Auto" /> to choose automatically.</param>
+	/// <param name="size">The optional image size, a power of two from 16 to 4096.</param>
+	/// <returns>The image URL, or <see langword="null" /> if the image is not set.</returns>
+	public string? GetCoverImageUrl(MediaFormat format, ushort? size = null)
+		=> DiscordCdnImage.FromHash($"/{Endpoints.GUILD_EVENTS}/{this.Id.ToString(CultureInfo.InvariantCulture)}", this.CoverImageHash, format, size);
+
+	/// <summary>
 	///     Gets the scheduled start time of the scheduled event.
 	/// </summary>
 	[JsonIgnore]

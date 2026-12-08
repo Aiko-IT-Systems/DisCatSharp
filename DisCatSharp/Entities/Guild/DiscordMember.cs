@@ -115,6 +115,16 @@ public class DiscordMember : DiscordUser, IEquatable<DiscordMember>
 		=> string.IsNullOrWhiteSpace(this.GuildAvatarHash) ? this.User.AvatarUrl : $"{DiscordDomain.GetDomain(CoreDomain.DiscordCdn).Url}{Endpoints.GUILDS}/{this.GuildId.ToString(CultureInfo.InvariantCulture)}{Endpoints.USERS}/{this.Id.ToString(CultureInfo.InvariantCulture)}{Endpoints.AVATARS}/{this.GuildAvatarHash}.{(this.GuildAvatarHash.StartsWith("a_", StringComparison.Ordinal) ? "gif" : "png")}?size=1024";
 
 	/// <summary>
+	///     Gets the guild-specific avatar, falling back to the user's global avatar.
+	/// </summary>
+	/// <param name="format">The image format, or <see cref="MediaFormat.Auto" /> to choose automatically.</param>
+	/// <param name="size">The image size, a power of two from 16 to 4096.</param>
+	/// <returns>The avatar URL.</returns>
+	public string GetGuildAvatarUrl(MediaFormat format, ushort size = 1024)
+		=> DiscordCdnImage.FromHash($"{Endpoints.GUILDS}/{this.GuildId.ToString(CultureInfo.InvariantCulture)}{Endpoints.USERS}/{this.Id.ToString(CultureInfo.InvariantCulture)}{Endpoints.AVATARS}", this.GuildAvatarHash, format, size, supportsAnimation: true)
+			?? this.User.GetAvatarUrl(format, size);
+
+	/// <summary>
 	///     Gets the member's guild banner hash.
 	/// </summary>
 	[JsonProperty("banner", NullValueHandling = NullValueHandling.Ignore)]
@@ -126,6 +136,16 @@ public class DiscordMember : DiscordUser, IEquatable<DiscordMember>
 	[JsonIgnore]
 	public string? GuildBannerUrl
 		=> string.IsNullOrWhiteSpace(this.GuildBannerHash) ? this.User.BannerUrl : $"{DiscordDomain.GetDomain(CoreDomain.DiscordCdn).Url}{Endpoints.GUILDS}/{this.GuildId.ToString(CultureInfo.InvariantCulture)}{Endpoints.USERS}/{this.Id.ToString(CultureInfo.InvariantCulture)}{Endpoints.BANNERS}/{this.GuildBannerHash}.{(this.GuildBannerHash.StartsWith("a_", StringComparison.Ordinal) ? "gif" : "png")}?size=1024";
+
+	/// <summary>
+	///     Gets the guild-specific banner, falling back to the user's global banner.
+	/// </summary>
+	/// <param name="format">The image format, or <see cref="MediaFormat.Auto" /> to choose automatically.</param>
+	/// <param name="size">The image size, a power of two from 16 to 4096.</param>
+	/// <returns>The banner URL, or <see langword="null" /> if neither banner is set.</returns>
+	public string? GetGuildBannerUrl(MediaFormat format, ushort size = 1024)
+		=> DiscordCdnImage.FromHash($"{Endpoints.GUILDS}/{this.GuildId.ToString(CultureInfo.InvariantCulture)}{Endpoints.USERS}/{this.Id.ToString(CultureInfo.InvariantCulture)}{Endpoints.BANNERS}", this.GuildBannerHash, format, size, supportsAnimation: true)
+			?? this.User.GetBannerUrl(format, size);
 
 	/// <summary>
 	///     Gets the member's guild avatar decoration data.

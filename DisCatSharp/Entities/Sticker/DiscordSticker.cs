@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -109,11 +111,31 @@ public class DiscordSticker : SnowflakeObject, IEquatable<DiscordSticker>
 	internal string InternalTags { get; set; }
 
 	/// <summary>
-	///     Gets the url of the sticker.
+	///     Gets the sticker's URL in its native format.
 	/// </summary>
 	[JsonIgnore]
 	public string Url
-		=> $"{DiscordDomain.GetDomain(CoreDomain.DiscordCdn).Url}{Endpoints.STICKERS}/{this.Id}.{(this.FormatType is StickerFormat.Lottie ? "json" : this.FormatType is StickerFormat.Gif ? "gif" : "png")}";
+		=> this.FormatType switch
+		{
+			StickerFormat.Gif => $"https://media.discordapp.net{Endpoints.STICKERS}/{this.Id.ToString(CultureInfo.InvariantCulture)}.gif",
+			StickerFormat.Lottie => $"{DiscordDomain.GetDomain(CoreDomain.DiscordCdn).Url}{Endpoints.STICKERS}/{this.Id.ToString(CultureInfo.InvariantCulture)}.json",
+			_ => $"{DiscordDomain.GetDomain(CoreDomain.DiscordCdn).Url}{Endpoints.STICKERS}/{this.Id.ToString(CultureInfo.InvariantCulture)}.png"
+		};
+
+	/// <summary>
+	///     Gets a sticker URL only when it is available in the requested native format.
+	///     APNG stickers use a .png URL but are not converted to static PNG.
+	/// </summary>
+	/// <param name="format">The required sticker format.</param>
+	/// <param name="url">The sticker URL when the requested format matches the native format.</param>
+	/// <returns>Whether Discord serves the sticker in the requested format.</returns>
+	public bool TryGetUrl(StickerFormat format, [NotNullWhen(true)] out string? url)
+	{
+		url = format == this.FormatType && format is StickerFormat.Png or StickerFormat.Apng or StickerFormat.Lottie or StickerFormat.Gif
+			? this.Url
+			: null;
+		return url is not null;
+	}
 
 	/// <summary>
 	///     Whether to stickers are equal.

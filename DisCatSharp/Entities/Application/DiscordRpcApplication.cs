@@ -75,6 +75,15 @@ public sealed class DiscordRpcApplication : SnowflakeObject, IEquatable<DiscordR
 	public string? Icon => this.IconHash != null ? $"https://cdn.discordapp.com{Endpoints.APP_ICONS}/{this.Id}/{this.IconHash}.png" : null;
 
 	/// <summary>
+	///     Gets the application icon in the requested CDN image format.
+	/// </summary>
+	/// <param name="format">The image format, or <see cref="MediaFormat.Auto" /> to choose automatically.</param>
+	/// <param name="size">The optional image size, a power of two from 16 to 4096.</param>
+	/// <returns>The image URL, or <see langword="null" /> if the image is not set.</returns>
+	public string? GetIconUrl(MediaFormat format, ushort? size = null)
+		=> DiscordCdnImage.FromHash($"{Endpoints.APP_ICONS}/{this.Id.ToString(CultureInfo.InvariantCulture)}", this.IconHash, format, size);
+
+	/// <summary>
 	///     Checks whether this <see cref="DiscordRpcApplication" /> is equal to another <see cref="DiscordRpcApplication" />.
 	/// </summary>
 	/// <param name="e"><see cref="DiscordRpcApplication" /> to compare to.</param>

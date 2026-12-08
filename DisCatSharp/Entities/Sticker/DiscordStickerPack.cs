@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -72,4 +73,13 @@ public sealed class DiscordStickerPack : SnowflakeObject
 	[JsonIgnore]
 	public string BannerUrl
 		=> $"{DiscordDomain.GetDomain(CoreDomain.DiscordCdn).Url}{Endpoints.APP_ASSETS}{Endpoints.STICKER_APPLICATION}{Endpoints.STORE}/{this.BannerAssetId}.png?size=4096";
+
+	/// <summary>
+	///     Gets the sticker pack's store banner. Individual stickers use their native format instead.
+	/// </summary>
+	/// <param name="format">The image format, or <see cref="MediaFormat.Auto" /> for PNG.</param>
+	/// <param name="size">The optional image size, a power of two from 16 to 4096.</param>
+	/// <returns>The sticker pack banner URL.</returns>
+	public string GetBannerUrl(MediaFormat format, ushort? size = 4096)
+		=> DiscordCdnImage.Create($"{Endpoints.APP_ASSETS}{Endpoints.STICKER_APPLICATION}{Endpoints.STORE}/{this.BannerAssetId.ToString(CultureInfo.InvariantCulture)}", format, size);
 }
