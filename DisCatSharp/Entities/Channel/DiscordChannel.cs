@@ -344,7 +344,7 @@ public class DiscordChannel : SnowflakeObject, IEquatable<DiscordChannel>
 	/// <summary>
 	/// Gets the voice channel status.
 	/// </summary>
-	[JsonProperty("status", NullValueHandling = NullValueHandling.Ignore)]
+	[JsonProperty("status", NullValueHandling = NullValueHandling.Include)]
 	public string? Status { get; internal set; }
 
 	/// <summary>
