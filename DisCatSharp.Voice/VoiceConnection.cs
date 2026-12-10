@@ -400,23 +400,7 @@ public sealed class VoiceConnection : IDisposable
 		this.ServerData = server;
 		this.StateData = state;
 
-		var eps = this.ServerData.Endpoint;
-		var epi = eps.LastIndexOf(':');
-		var eph = string.Empty;
-		var epp = 443;
-		if (epi != -1)
-		{
-			eph = eps[..epi];
-			epp = int.Parse(eps[(epi + 1)..]);
-		}
-		else
-			eph = eps;
-
-		this.WebSocketEndpoint = new()
-		{
-			Hostname = eph,
-			Port = epp
-		};
+		this.ApplyEndpoint(this.ServerData.Endpoint);
 
 		// A failed handshake disposes the WebSocket, which waits for its receive loop to exit.
 		this._readyWait = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -461,9 +445,47 @@ public sealed class VoiceConnection : IDisposable
 	internal bool Resume { get; set; }
 
 	/// <summary>
-	///     Gets or sets the web socket endpoint.
+	///     Parses and publishes a complete voice WebSocket URI in one update.
 	/// </summary>
-	internal ConnectionEndpoint WebSocketEndpoint { get; set; }
+	/// <param name="endpoint">The endpoint as sent by Discord.</param>
+	internal void ApplyEndpoint(string endpoint)
+		=> Volatile.Write(ref this._voiceWebSocketUri, BuildVoiceWebSocketUri(endpoint));
+
+	/// <summary>
+	///     Builds the voice WebSocket URI from a Discord endpoint (<c>host[:port][/path]</c>).
+	/// </summary>
+	/// <param name="endpoint">The endpoint as sent by Discord, without a scheme.</param>
+	/// <returns>The versioned voice WebSocket URI, preserving a path when supplied.</returns>
+	internal static Uri BuildVoiceWebSocketUri(string endpoint)
+	{
+		var pathIndex = endpoint.IndexOf('/');
+		var path = pathIndex < 0 ? string.Empty : endpoint[pathIndex..];
+		var authority = pathIndex < 0 ? endpoint : endpoint[..pathIndex];
+		var portIndex = authority.LastIndexOf(':');
+		var host = portIndex < 0 ? authority : authority[..portIndex];
+		var port = portIndex < 0 ? 443 : int.Parse(authority[(portIndex + 1)..]);
+
+		return new UriBuilder
+		{
+			Scheme = "wss",
+			Host = host,
+			Port = port,
+			Path = path,
+			// The voice gateway, unlike the main gateway, does not support encoding=json.
+			Query = "v=8"
+		}.Uri;
+	}
+
+	/// <summary>
+	///     Immutable URI read once per connection attempt so the host, port, and path stay together.
+	/// </summary>
+	internal Uri VoiceWebSocketUri
+		=> Volatile.Read(ref this._voiceWebSocketUri);
+
+	/// <summary>
+	///     URI initialized by the constructor and replaced when Discord updates the voice server.
+	/// </summary>
+	private Uri _voiceWebSocketUri = null!;
 
 	/// <summary>
 	///     Gets or sets the udp endpoint.
@@ -869,19 +891,9 @@ public sealed class VoiceConnection : IDisposable
 	/// <returns>A task representing the connection operation.</returns>
 	internal Task ConnectAsync()
 	{
-		// Voice gateway URL format: wss://{host}:{port}?v=8
-		// The voice gateway does NOT support encoding=json (unlike the main gateway).
-		// discord.net and koe both omit it; including it causes 4006 rejections.
-		var gwuri = new UriBuilder
-		{
-			Scheme = "wss",
-			Host = this.WebSocketEndpoint.Hostname,
-			Port = this.WebSocketEndpoint.Port,
-			Query = "v=8"
-		};
-
-		this._voiceLogger.VoiceDebug(VoiceEvents.VoiceHandshake, "[Voice] Connecting to voice WS: {Uri}", gwuri.Uri);
-		return this._voiceWs.ConnectAsync(gwuri.Uri);
+		var uri = this.VoiceWebSocketUri;
+		this._voiceLogger.VoiceDebug(VoiceEvents.VoiceHandshake, "[Voice] Connecting to voice WS: {Uri}", uri);
+		return this._voiceWs.ConnectAsync(uri);
 	}
 
 	/// <summary>
