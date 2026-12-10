@@ -49,4 +49,38 @@ public sealed class VoiceHandshakeRegressionTests
 		Assert.Same(failure, await Assert.ThrowsAnyAsync<ArgumentException>(() => ready));
 		Assert.False(await ranInline);
 	}
+
+	/// <summary>
+	///     Verifies the URL sent to the voice WebSocket for legacy and path-bearing endpoints.
+	/// </summary>
+	/// <param name="endpoint">The endpoint received from Discord.</param>
+	/// <param name="expected">The exact WebSocket URI for the endpoint.</param>
+	[Theory]
+	[InlineData("voice.example.test", "wss://voice.example.test/?v=8")]
+	[InlineData("voice.example.test:443", "wss://voice.example.test/?v=8")]
+	[InlineData("voice.example.test:8443", "wss://voice.example.test:8443/?v=8")]
+	[InlineData("[2001:db8::1]:443", "wss://[2001:db8::1]/?v=8")]
+	[InlineData("voice.example.test:443/123456789012345678", "wss://voice.example.test/123456789012345678?v=8")]
+	[InlineData("voice.example.test/123456789012345678", "wss://voice.example.test/123456789012345678?v=8")]
+	public void VoiceEndpoint_ProducesExpectedWebSocketUri(string endpoint, string expected)
+		=> Assert.Equal(expected, VoiceConnection.BuildVoiceWebSocketUri(endpoint).AbsoluteUri);
+
+	/// <summary>
+	///     Ensures replacing a voice server never reuses the previous server's path.
+	/// </summary>
+	[Fact]
+	public async Task VoiceServerUpdate_ReplacesHostPortAndPath()
+	{
+		await using var client = new DiscordClient(new DiscordConfiguration { Token = "1" });
+		using var connection = new VoiceConnection(client, new DiscordGuild(), new DiscordChannel(), new VoiceConfiguration(),
+			new VoiceServerUpdatePayload { Endpoint = "old.example.test:8443/123456789012345678" }, new VoiceStateUpdatePayload());
+
+		Assert.Equal("wss://old.example.test:8443/123456789012345678?v=8", connection.VoiceWebSocketUri.AbsoluteUri);
+
+		connection.ApplyEndpoint("next.example.test");
+		Assert.Equal("wss://next.example.test/?v=8", connection.VoiceWebSocketUri.AbsoluteUri);
+
+		connection.ApplyEndpoint("next.example.test:8443/123456789012345679");
+		Assert.Equal("wss://next.example.test:8443/123456789012345679?v=8", connection.VoiceWebSocketUri.AbsoluteUri);
+	}
 }

@@ -1,5 +1,6 @@
 DisCatSharp Release Notes
 
+	- Fixed voice connections and reconnects when Discord includes a path in the voice server endpoint, without changing URLs for existing host-only endpoints. (#959)
 	- Added AVIF detection and opt-in CDN formats for avatars, banners, guild images, custom emoji, and other supported assets.
 	- Exposed the application's bot user separately from its icon and Rich Presence invite cover, and corrected the CDN host for GIF stickers.
 	- Added experimental Components V2 thumbnail sizing for section accessories. Discord API support is not yet confirmed.
