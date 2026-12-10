@@ -236,23 +236,7 @@ public sealed class VoiceExtension : BaseExtension
 				Token = e.VoiceToken
 			};
 
-			var eps = e.Endpoint;
-			var epi = eps.LastIndexOf(':');
-			string eph;
-			var epp = 443;
-			if (epi != -1)
-			{
-				eph = eps[..epi];
-				epp = int.Parse(eps[(epi + 1)..]);
-			}
-			else
-				eph = eps;
-
-			vnc.WebSocketEndpoint = new()
-			{
-				Hostname = eph,
-				Port = epp
-			};
+			vnc.ApplyEndpoint(e.Endpoint);
 
 			vnc.Resume = false;
 			_ = vnc.ReconnectAsync().ContinueWith(static (task, state) =>

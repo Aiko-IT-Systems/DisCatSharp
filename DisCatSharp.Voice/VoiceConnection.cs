@@ -400,28 +400,7 @@ public sealed class VoiceConnection : IDisposable
 		this.ServerData = server;
 		this.StateData = state;
 
-		var eps = this.ServerData.Endpoint;
-		// Discord may append a path to the endpoint (host:port/channel_id); it is part of the WebSocket URL.
-		var eppath = eps.IndexOf('/');
-		this._wsPath = eppath != -1 ? eps[eppath..] : string.Empty;
-		if (eppath != -1)
-			eps = eps[..eppath];
-		var epi = eps.LastIndexOf(':');
-		var eph = string.Empty;
-		var epp = 443;
-		if (epi != -1)
-		{
-			eph = eps[..epi];
-			epp = int.Parse(eps[(epi + 1)..]);
-		}
-		else
-			eph = eps;
-
-		this.WebSocketEndpoint = new()
-		{
-			Hostname = eph,
-			Port = epp
-		};
+		this.ApplyEndpoint(this.ServerData.Endpoint);
 
 		// A failed handshake disposes the WebSocket, which waits for its receive loop to exit.
 		this._readyWait = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -464,6 +443,34 @@ public sealed class VoiceConnection : IDisposable
 	///     Gets or sets a value indicating whether resume.
 	/// </summary>
 	internal bool Resume { get; set; }
+
+	/// <summary>
+	///     Parses a voice server endpoint (<c>host[:port][/path]</c>) and updates the WebSocket endpoint and path together.
+	/// </summary>
+	/// <param name="endpoint">The endpoint as sent by Discord.</param>
+	internal void ApplyEndpoint(string endpoint)
+	{
+		// Discord may append a path to the endpoint (host:port/channel_id); it is part of the WebSocket URL.
+		var eppath = endpoint.IndexOf('/');
+		this._wsPath = eppath != -1 ? endpoint[eppath..] : string.Empty;
+		if (eppath != -1)
+			endpoint = endpoint[..eppath];
+
+		var epi = endpoint.LastIndexOf(':');
+		var eph = endpoint;
+		var epp = 443;
+		if (epi != -1)
+		{
+			eph = endpoint[..epi];
+			epp = int.Parse(endpoint[(epi + 1)..]);
+		}
+
+		this.WebSocketEndpoint = new()
+		{
+			Hostname = eph,
+			Port = epp
+		};
+	}
 
 	/// <summary>
 	///     Gets or sets the web socket endpoint.
