@@ -37,6 +37,16 @@ public class SurfaceRegressionTests
 		Assert.True(Assert.Single(builder.Files!).IsSpoiler);
 	}
 	[Fact]
+	public void ChannelStatus_NullIsDeserializedAndNotReportedAsUnknown()
+	{
+		var cleared = DiscordJson.DeserializeObject<DiscordChannel>("{\"status\":null}", null);
+		Assert.Null(cleared.Status);
+		Assert.DoesNotContain("status", cleared.AdditionalProperties.Keys);
+		var populated = DiscordJson.DeserializeObject<DiscordChannel>("{\"status\":\"chilling\"}", null);
+		Assert.Equal("chilling", populated.Status);
+		Assert.DoesNotContain("status", populated.AdditionalProperties.Keys);
+	}
+	[Fact]
 	public void ComponentMediaScanAndResolvedChannelPermissions_AreDeserialized()
 	{
 		var media = DiscordJson.DeserializeObject<DiscordUnfurledMediaItem>("{\"url\":\"https://example.org/a.png\",\"content_scan_metadata\":{\"flags\":5}}", null);
