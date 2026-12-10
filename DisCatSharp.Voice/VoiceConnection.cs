@@ -401,8 +401,9 @@ public sealed class VoiceConnection : IDisposable
 		this.StateData = state;
 
 		var eps = this.ServerData.Endpoint;
-		// Discord may append a path to the endpoint (host:port/channel_id); only host:port is wanted.
+		// Discord may append a path to the endpoint (host:port/channel_id); it is part of the WebSocket URL.
 		var eppath = eps.IndexOf('/');
+		this._wsPath = eppath != -1 ? eps[eppath..] : string.Empty;
 		if (eppath != -1)
 			eps = eps[..eppath];
 		var epi = eps.LastIndexOf(':');
@@ -468,6 +469,11 @@ public sealed class VoiceConnection : IDisposable
 	///     Gets or sets the web socket endpoint.
 	/// </summary>
 	internal ConnectionEndpoint WebSocketEndpoint { get; set; }
+
+	/// <summary>
+	///     Path part of the voice server endpoint (e.g. <c>/channel_id</c>), empty if none.
+	/// </summary>
+	private string _wsPath = string.Empty;
 
 	/// <summary>
 	///     Gets or sets the udp endpoint.
@@ -881,6 +887,7 @@ public sealed class VoiceConnection : IDisposable
 			Scheme = "wss",
 			Host = this.WebSocketEndpoint.Hostname,
 			Port = this.WebSocketEndpoint.Port,
+			Path = this._wsPath,
 			Query = "v=8"
 		};
 
