@@ -401,6 +401,10 @@ public sealed class VoiceConnection : IDisposable
 		this.StateData = state;
 
 		var eps = this.ServerData.Endpoint;
+		// Discord may append a path to the endpoint (host:port/channel_id); only host:port is wanted.
+		var eppath = eps.IndexOf('/');
+		if (eppath != -1)
+			eps = eps[..eppath];
 		var epi = eps.LastIndexOf(':');
 		var eph = string.Empty;
 		var epp = 443;
