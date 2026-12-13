@@ -36,7 +36,7 @@ public class DiscordMessageReference
 	public DiscordGuild? Guild { get; internal set; }
 
 	/// <summary>
-	///     Gets the guild id.
+	///     Gets the guild ID supplied for the original message, including for guild poll results. This is null when Discord omits it, such as in direct messages.
 	/// </summary>
 	public ulong? GuildId { get; internal set; }
 
