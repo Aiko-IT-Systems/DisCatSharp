@@ -1,5 +1,8 @@
 DisCatSharp Release Notes
 
+	- Fixed AsyncEvent silently dropping exceptions from handlers that finish before a configured timeout.
+	- Fixed the generic AsyncExecutor hanging even when its task had already finished.
+	- Fixed typed memory buffer read offsets and stream copies. Both buffers now copy only the bytes read from the current stream position and never write unused capacity.
 	- Fixed voice connections and reconnects when Discord includes a path in the voice server endpoint, without changing URLs for existing host-only endpoints. (#959)
 	- Added AVIF detection and opt-in CDN formats for avatars, banners, guild images, custom emoji, and other supported assets.
 	- Exposed the application's bot user separately from its icon and Rich Presence invite cover, and corrected the CDN host for GIF stickers.

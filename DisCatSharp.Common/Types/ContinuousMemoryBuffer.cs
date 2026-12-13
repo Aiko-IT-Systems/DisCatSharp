@@ -55,12 +55,16 @@ public sealed class ContinuousMemoryBuffer<T> : IMemoryBuffer<T> where T : unman
 
 	/// <inheritdoc />
 	public void Write(ReadOnlySpan<T> data)
+		=> this.WriteBytes(MemoryMarshal.AsBytes(data));
+
+	/// <summary>
+	///     Appends exactly the supplied bytes.
+	/// </summary>
+	private void WriteBytes(ReadOnlySpan<byte> bytes)
 	{
 		ObjectDisposedException.ThrowIf(this._isDisposed, this);
 
-		var bytes = MemoryMarshal.AsBytes(data);
-		this.EnsureSize(this._pos + bytes.Length);
-
+		this.EnsureSize(checked(this._pos + bytes.Length));
 		bytes.CopyTo(this._buff[this._pos..].Span);
 		this._pos += bytes.Length;
 	}
@@ -77,33 +81,34 @@ public sealed class ContinuousMemoryBuffer<T> : IMemoryBuffer<T> where T : unman
 	public void Write(Stream stream)
 	{
 		ObjectDisposedException.ThrowIf(this._isDisposed, this);
+		ArgumentNullException.ThrowIfNull(stream);
 
-		if (stream.CanSeek)
-			this.WriteStreamSeekable(stream);
-		else
-			this.WriteStreamUnseekable(stream);
+		var buffer = ArrayPool<byte>.Shared.Rent(4096);
+		try
+		{
+			int read;
+			while ((read = stream.Read(buffer, 0, buffer.Length)) != 0)
+				this.WriteBytes(buffer.AsSpan(0, read));
+		}
+		finally
+		{
+			ArrayPool<byte>.Shared.Return(buffer, clearArray: this._clear);
+		}
 	}
 
 	/// <inheritdoc />
 	public bool Read(Span<T> destination, ulong source, out int itemsWritten)
 	{
-		itemsWritten = 0;
 		ObjectDisposedException.ThrowIf(this._isDisposed, this);
 
-		source *= (ulong)this._itemSize;
-		if (source > this.Count)
+		var count = this.Count;
+		if (source > count)
 			throw new ArgumentOutOfRangeException(nameof(source), "Cannot copy data from beyond the buffer.");
 
-		var start = (int)source;
-		var sbuff = this._buff[start..this._pos].Span;
-		var dbuff = MemoryMarshal.AsBytes(destination);
-		if (sbuff.Length > dbuff.Length)
-			sbuff = sbuff[..dbuff.Length];
-
-		itemsWritten = sbuff.Length / this._itemSize;
-		sbuff.CopyTo(dbuff);
-
-		return this.Length - source != (ulong)itemsWritten;
+		itemsWritten = (int)Math.Min(count - source, (ulong)destination.Length);
+		var offset = (int)(source * (ulong)this._itemSize);
+		this._buff.Span.Slice(offset, itemsWritten * this._itemSize).CopyTo(MemoryMarshal.AsBytes(destination));
+		return count - source > (ulong)itemsWritten;
 	}
 
 	/// <inheritdoc />
@@ -126,9 +131,9 @@ public sealed class ContinuousMemoryBuffer<T> : IMemoryBuffer<T> where T : unman
 	public void CopyTo(Stream destination)
 	{
 		ObjectDisposedException.ThrowIf(this._isDisposed, this);
+		ArgumentNullException.ThrowIfNull(destination);
 
-		var buff = this._buff[..this._pos].ToArray();
-		destination.Write(buff, 0, buff.Length);
+		destination.Write(this._buff.Span[..this._pos]);
 	}
 
 	/// <inheritdoc />
@@ -156,53 +161,6 @@ public sealed class ContinuousMemoryBuffer<T> : IMemoryBuffer<T> where T : unman
 	}
 
 	/// <summary>
-	///     Writes the stream seekable.
-	/// </summary>
-	/// <param name="stream">The stream.</param>
-	private void WriteStreamSeekable(Stream stream)
-	{
-		if (stream.Length > int.MaxValue)
-			throw new ArgumentException("Stream is too long.", nameof(stream));
-
-		this.EnsureSize(this._pos + (int)stream.Length);
-		var memo = ArrayPool<byte>.Shared.Rent((int)stream.Length);
-		try
-		{
-			var br = stream.Read(memo, 0, memo.Length);
-			memo.AsSpan(0, br).CopyTo(this._buff[this._pos..].Span);
-		}
-		finally
-		{
-			ArrayPool<byte>.Shared.Return(memo);
-		}
-
-		this._pos += (int)stream.Length;
-	}
-
-	/// <summary>
-	///     Writes the stream unseekable.
-	/// </summary>
-	/// <param name="stream">The stream.</param>
-	private void WriteStreamUnseekable(Stream stream)
-	{
-		var memo = ArrayPool<byte>.Shared.Rent(4096);
-		try
-		{
-			var br = 0;
-			while ((br = stream.Read(memo, 0, memo.Length)) != 0)
-			{
-				this.EnsureSize(this._pos + br);
-				memo.AsSpan(0, br).CopyTo(this._buff[this._pos..].Span);
-				this._pos += br;
-			}
-		}
-		finally
-		{
-			ArrayPool<byte>.Shared.Return(memo);
-		}
-	}
-
-	/// <summary>
 	///     Ensures the size.
 	/// </summary>
 	/// <param name="newCapacity">The new capacity.</param>
@@ -212,16 +170,14 @@ public sealed class ContinuousMemoryBuffer<T> : IMemoryBuffer<T> where T : unman
 		if (cap >= newCapacity)
 			return;
 
-		var factor = newCapacity / cap;
-		if (newCapacity % cap != 0)
-			++factor;
-
-		var newActualCapacity = cap * factor;
+		var newActualCapacity = (int)Math.Min(this._pool.MaxBufferSize, Math.Max((long)cap * 2, newCapacity));
+		if (newActualCapacity < newCapacity)
+			throw new ArgumentOutOfRangeException(nameof(newCapacity), "Requested capacity exceeds the memory pool limit.");
 
 		var newBuffOwner = this._pool.Rent(newActualCapacity);
 		var newBuff = newBuffOwner.Memory;
 
-		this._buff.Span.CopyTo(newBuff.Span);
+		this._buff.Span[..this._pos].CopyTo(newBuff.Span);
 		if (this._clear)
 			this._buff.Span.Clear();
 

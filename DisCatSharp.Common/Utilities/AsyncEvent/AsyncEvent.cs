@@ -142,12 +142,10 @@ public sealed class AsyncEvent<TSender, TArgs>(string name, TimeSpan maxExecutio
 
 						if ((exceptionMode & AsyncEventExceptionMode.ThrowNonFatal) == AsyncEventExceptionMode.ThrowNonFatal)
 							exceptions.Add(timeoutEx);
-
-						await handlerTask.ConfigureAwait(false);
 					}
 				}
-				else if (handlerTask != null)
-					// No timeout is configured, or timeout already expired, proceed as usual
+
+				if (handlerTask is not null)
 					await handlerTask.ConfigureAwait(false);
 
 				if (e.Handled)

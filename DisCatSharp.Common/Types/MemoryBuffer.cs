@@ -42,7 +42,7 @@ public sealed class MemoryBuffer<T> : IMemoryBuffer<T> where T : unmanaged
 	)
 	{
 		this._itemSize = Unsafe.SizeOf<T>();
-		if (segmentSize % this._itemSize != 0)
+		if (segmentSize <= 0 || segmentSize % this._itemSize != 0)
 			throw new ArgumentException("Segment size must match size of individual item.");
 
 		this._pool = memPool ?? MemoryPool<byte>.Shared;
@@ -71,10 +71,15 @@ public sealed class MemoryBuffer<T> : IMemoryBuffer<T> where T : unmanaged
 
 	/// <inheritdoc />
 	public void Write(ReadOnlySpan<T> data)
+		=> this.WriteBytes(MemoryMarshal.AsBytes(data));
+
+	/// <summary>
+	///     Appends exactly the supplied bytes, including any partial item from a stream.
+	/// </summary>
+	private void WriteBytes(ReadOnlySpan<byte> src)
 	{
 		ObjectDisposedException.ThrowIf(this._isDisposed, this);
 
-		var src = MemoryMarshal.AsBytes(data);
 		this.Grow(src.Length);
 
 		while (this._segNo < this._segments.Count && src.Length > 0)
@@ -113,64 +118,54 @@ public sealed class MemoryBuffer<T> : IMemoryBuffer<T> where T : unmanaged
 	public void Write(Stream stream)
 	{
 		ObjectDisposedException.ThrowIf(this._isDisposed, this);
+		ArgumentNullException.ThrowIfNull(stream);
 
-		if (stream.CanSeek)
-			this.WriteStreamSeekable(stream);
-		else
-			this.WriteStreamUnseekable(stream);
+		var buffer = ArrayPool<byte>.Shared.Rent(4096);
+		try
+		{
+			int read;
+			while ((read = stream.Read(buffer, 0, buffer.Length)) != 0)
+				this.WriteBytes(buffer.AsSpan(0, read));
+		}
+		finally
+		{
+			ArrayPool<byte>.Shared.Return(buffer, clearArray: this._clear);
+		}
 	}
 
 	/// <inheritdoc />
 	public bool Read(Span<T> destination, ulong source, out int itemsWritten)
 	{
-		itemsWritten = 0;
 		ObjectDisposedException.ThrowIf(this._isDisposed, this);
 
-		source *= (ulong)this._itemSize;
-		if (source > this.Count)
+		var count = this.Count;
+		if (source > count)
 			throw new ArgumentOutOfRangeException(nameof(source), "Cannot copy data from beyond the buffer.");
 
-		// Find where to begin
-		var i = 0;
-		for (; i < this._segments.Count; i++)
+		itemsWritten = (int)Math.Min(count - source, (ulong)destination.Length);
+		var bytes = MemoryMarshal.AsBytes(destination[..itemsWritten]);
+		var offset = source * (ulong)this._itemSize;
+
+		foreach (var segment in this._segments)
 		{
-			var seg = this._segments[i];
-			var mem = seg.Memory;
-			if ((ulong)mem.Length > source)
+			if (bytes.IsEmpty)
 				break;
 
-			source -= (ulong)mem.Length;
-		}
-
-		// Do actual copy
-		var dl = (int)(this.Length - source);
-		var sri = (int)source;
-		var dst = MemoryMarshal.AsBytes(destination);
-		for (; i < this._segments.Count && dst.Length > 0; i++)
-		{
-			var seg = this._segments[i];
-			var mem = seg.Memory;
-			var src = mem.Span;
-
-			if (sri != 0)
+			var memory = segment.Memory.Span;
+			if (offset >= (ulong)memory.Length)
 			{
-				src = src[sri..];
-				sri = 0;
+				offset -= (ulong)memory.Length;
+				continue;
 			}
 
-			if (itemsWritten + src.Length > dl)
-				src = src[..(dl - itemsWritten)];
-
-			if (src.Length > dst.Length)
-				src = src[..dst.Length];
-
-			src.CopyTo(dst);
-			dst = dst[src.Length..];
-			itemsWritten += src.Length;
+			memory = memory[(int)offset..];
+			offset = 0;
+			var length = Math.Min(memory.Length, bytes.Length);
+			memory[..length].CopyTo(bytes);
+			bytes = bytes[length..];
 		}
 
-		itemsWritten /= this._itemSize;
-		return this.Length - source != (ulong)itemsWritten;
+		return count - source > (ulong)itemsWritten;
 	}
 
 	/// <inheritdoc />
@@ -195,17 +190,18 @@ public sealed class MemoryBuffer<T> : IMemoryBuffer<T> where T : unmanaged
 	public void CopyTo(Stream destination)
 	{
 		ObjectDisposedException.ThrowIf(this._isDisposed, this);
+		ArgumentNullException.ThrowIfNull(destination);
 
-		var longest = this._segments.Max(x => x.Memory.Length);
-		var buff = new byte[longest];
-
-		foreach (var seg in this._segments)
+		var remaining = this.Length;
+		foreach (var segment in this._segments)
 		{
-			var mem = seg.Memory.Span;
-			var spn = buff.AsSpan(0, mem.Length);
+			if (remaining is 0)
+				break;
 
-			mem.CopyTo(spn);
-			destination.Write(buff, 0, spn.Length);
+			var memory = segment.Memory.Span;
+			var length = (int)Math.Min((ulong)memory.Length, remaining);
+			destination.Write(memory[..length]);
+			remaining -= (ulong)length;
 		}
 	}
 
@@ -235,57 +231,6 @@ public sealed class MemoryBuffer<T> : IMemoryBuffer<T> where T : unmanaged
 
 			segment.Dispose();
 		}
-	}
-
-	/// <summary>
-	///     Writes the stream seekable.
-	/// </summary>
-	/// <param name="stream">The stream.</param>
-	private void WriteStreamSeekable(Stream stream)
-	{
-		var len = (int)(stream.Length - stream.Position);
-		this.Grow(len);
-
-		var buff = new byte[this._segmentSize];
-
-		while (this._segNo < this._segments.Count && len > 0)
-		{
-			var seg = this._segments[this._segNo];
-			var mem = seg.Memory;
-			var avs = mem.Length - this._lastSegmentLength;
-			avs = avs > len
-				? len
-				: avs;
-			var dmem = mem[this._lastSegmentLength..];
-
-			var lsl = this._lastSegmentLength;
-			var slen = dmem.Span.Length - lsl;
-			_ = stream.Read(buff, 0, slen);
-			buff.AsSpan(0, slen).CopyTo(dmem.Span);
-			len -= dmem.Span.Length;
-
-			this.Length += (ulong)avs;
-			this._lastSegmentLength += avs;
-
-			if (this._lastSegmentLength != mem.Length)
-				continue;
-
-			this._segNo++;
-			this._lastSegmentLength = 0;
-		}
-	}
-
-	/// <summary>
-	///     Writes the stream unseekable.
-	/// </summary>
-	/// <param name="stream">The stream.</param>
-	private void WriteStreamUnseekable(Stream stream)
-	{
-		var read = 0;
-		var buff = new byte[this._segmentSize];
-		var buffs = buff.AsSpan();
-		while ((read = stream.Read(buff, 0, buff.Length - this._lastSegmentLength)) != 0)
-			this.Write(MemoryMarshal.Cast<byte, T>(buffs[..read]));
 	}
 
 	/// <summary>
