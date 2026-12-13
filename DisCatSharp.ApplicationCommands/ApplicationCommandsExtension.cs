@@ -35,7 +35,7 @@ namespace DisCatSharp.ApplicationCommands;
 /// <summary>
 ///     A class that handles slash commands for a client.
 /// </summary>
-public sealed class ApplicationCommandsExtension : BaseExtension
+public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 {
 	/// <summary>
 	///     Configuration for Discord.
@@ -347,14 +347,95 @@ public sealed class ApplicationCommandsExtension : BaseExtension
 		ShardCount = client.ShardCount;
 		Logger = client.Logger;
 
-		this.Client.InternalReadyEv.Register((c, e) =>
-		{
-			if (!this.ShardStartupFinished)
-				_ = Task.Run(async () => await this.UpdateAsync().ConfigureAwait(false));
-			return Task.CompletedTask;
-		});
+		this.Client.InternalReadyEv.Register(this.OnGatewayReadyAsync);
 		this.Client.InternalInteractionCreated.Register(this.CatchInteractionsOnStartup);
 		this.Client.InternalContextMenuInteractionCreated.Register(this.CatchContextMenuInteractionsOnStartup);
+	}
+
+	/// <summary>Serializes startup registration and detachment for this extension instance.</summary>
+	private readonly Lock _startupLock = new();
+
+	/// <summary>Cancels automatic command registration when the extension is detached.</summary>
+	private readonly CancellationTokenSource _startupCancellation = new();
+
+	/// <summary>Tracks the current automatic registration pass, if one has been queued.</summary>
+	private Task? _startupRegistration;
+
+	/// <summary>Records that the gateway handlers have been detached and registration cannot restart.</summary>
+	private bool _startupDetached;
+
+	/// <summary>Queues registration without holding up Gateway READY dispatch.</summary>
+	/// <param name="client">The client that became ready.</param>
+	/// <param name="args">The READY event arguments.</param>
+	private Task OnGatewayReadyAsync(DiscordClient client, ReadyEventArgs args)
+	{
+		_ = this.QueueGatewayRegistration();
+		return Task.CompletedTask;
+	}
+
+	/// <summary>Returns the current automatic registration pass, or queues one on READY if needed.</summary>
+	/// <returns>The current registration task, or a completed task after detachment.</returns>
+	internal Task QueueGatewayRegistration()
+	{
+		lock (this._startupLock)
+		{
+			if (this._startupDetached)
+				return Task.CompletedTask;
+
+			if (this._startupRegistration is { IsCompleted: false } || this.ShardStartupFinished)
+				return this._startupRegistration ?? Task.CompletedTask;
+
+			var token = this._startupCancellation.Token;
+			return this._startupRegistration = Task.Run(() => this.UpdateAsync(token), token);
+		}
+	}
+
+	/// <summary>Detaches Gateway handlers and cancels automatic command registration.</summary>
+	public void Dispose()
+	{
+		Task? registration;
+		lock (this._startupLock)
+		{
+			if (this._startupDetached)
+				return;
+
+			this._startupDetached = true;
+			registration = this._startupRegistration;
+			if (this.Client is { } client)
+			{
+				client.InternalReadyEv.Unregister(this.OnGatewayReadyAsync);
+				client.InternalInteractionCreated.Unregister(this.CatchInteractionsOnStartup);
+				client.InternalContextMenuInteractionCreated.Unregister(this.CatchContextMenuInteractionsOnStartup);
+				client.InternalInteractionCreated.Unregister(this.InteractionHandler);
+				client.InternalContextMenuInteractionCreated.Unregister(this.ContextMenuHandler);
+			}
+		}
+
+		// A user handler invoked during registration may dispose the client itself.
+		// Do not synchronously wait for a task that could be waiting on that handler.
+		_ = this.ReleaseStartupAsync(registration);
+	}
+
+	/// <summary>Cancels the pass and releases its token source after the pass exits.</summary>
+	/// <param name="registration">The last registration task, if one was started.</param>
+	private async Task ReleaseStartupAsync(Task? registration)
+	{
+		try
+		{
+			await this._startupCancellation.CancelAsync().ConfigureAwait(false);
+			if (registration is not null)
+				await registration.ConfigureAwait(false);
+		}
+		catch (OperationCanceledException) when (this._startupCancellation.IsCancellationRequested)
+		{ }
+		catch (Exception ex)
+		{
+			this.Client?.Logger.LogError(ex, "Error stopping automatic application command registration");
+		}
+		finally
+		{
+			this._startupCancellation.Dispose();
+		}
 	}
 
 	/// <summary>
@@ -394,10 +475,16 @@ public sealed class ApplicationCommandsExtension : BaseExtension
 	/// </summary>
 	private void FinishedRegistration()
 	{
-		this.Client.InternalInteractionCreated.Register(this.InteractionHandler);
-		this.Client.InternalContextMenuInteractionCreated.Register(this.ContextMenuHandler);
-		this.Client.InternalInteractionCreated.Unregister(this.CatchInteractionsOnStartup);
-		this.Client.InternalContextMenuInteractionCreated.Unregister(this.CatchContextMenuInteractionsOnStartup);
+		lock (this._startupLock)
+		{
+			if (this._startupDetached)
+				return;
+
+			this.Client.InternalInteractionCreated.Register(this.InteractionHandler);
+			this.Client.InternalContextMenuInteractionCreated.Register(this.ContextMenuHandler);
+			this.Client.InternalInteractionCreated.Unregister(this.CatchInteractionsOnStartup);
+			this.Client.InternalContextMenuInteractionCreated.Unregister(this.CatchContextMenuInteractionsOnStartup);
+		}
 	}
 
 	/// <summary>
@@ -613,6 +700,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension
 
 		try
 		{
+			cancellationToken.ThrowIfCancellationRequested();
 			if (this.ShardStartupFinished)
 			{
 				this.Client.Logger.Log(LogLevel.Information, "Shard {shard} already setup, skipping", this.Client.ShardId);
@@ -743,6 +831,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension
 				await this.RegisterCommands([.. this._updateList.Where(x => x.Key == key).Select(x => x.Value)], key, cancellationToken).ConfigureAwait(false);
 			}
 
+			cancellationToken.ThrowIfCancellationRequested();
 			this.MISSING_SCOPE_GUILD_IDS = [.. failedGuilds];
 			s_missingScopeGuildIdsGlobal.AddRange(failedGuilds);
 			this.ShardStartupFinished = true;
@@ -759,6 +848,10 @@ public sealed class ApplicationCommandsExtension : BaseExtension
 				ShardId = this.Client.ShardId
 			}).ConfigureAwait(false);
 			this.FinishedRegistration();
+		}
+		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+		{
+			throw;
 		}
 		catch (Exception ex)
 		{

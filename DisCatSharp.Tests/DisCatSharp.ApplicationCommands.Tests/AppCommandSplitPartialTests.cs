@@ -31,19 +31,34 @@ public class AppCommandSplitPartialTests(ITestOutputHelper testOutputHelper)
 			UnitTestMode = true,
 			EnableDefaultHelp = false
 		});
-		var regFired = false;
-		extension.GlobalApplicationCommandsRegistered += (_, args) =>
+		var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var registrations = 0;
+		extension.GlobalApplicationCommandsRegistered += async (_, args) =>
 		{
-			regFired = true;
-			return Task.CompletedTask;
+			System.Threading.Interlocked.Increment(ref registrations);
+			entered.TrySetResult();
+			await release.Task;
 		};
 		extension.RegisterGlobalCommands<TestCommand>();
 		await this._client.InternalReadyEv.InvokeAsync(this._client, new(null!));
-		using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(10));
-		while (!regFired)
-			await Task.Delay(1, cts.Token);
+		var startup = extension.QueueGatewayRegistration();
+		try
+		{
+			await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+			await this._client.InternalReadyEv.InvokeAsync(this._client, new(null!));
+			Assert.Same(startup, extension.QueueGatewayRegistration());
+		}
+		finally
+		{
+			release.TrySetResult();
+		}
+		await startup.WaitAsync(TimeSpan.FromSeconds(10));
 
-		Assert.True(regFired);
+		Assert.Equal(1, registrations);
+		extension.Dispose();
+		Assert.False(this._client.InternalReadyEv.HasHandlers);
+		Assert.True(extension.QueueGatewayRegistration().IsCompletedSuccessfully);
 		var commands = extension.RegisteredCommands.ToList();
 		Assert.Single(commands);
 		Assert.NotNull(commands.FirstOrDefault(x => x.Key is null).Value);
