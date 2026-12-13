@@ -1,9 +1,5 @@
 DisCatSharp Release Notes
 
-	- Fixed AsyncEvent silently dropping exceptions from handlers that finish before a configured timeout.
-	- Fixed the generic AsyncExecutor hanging even when its task had already finished.
-	- Fixed typed memory buffer read offsets and stream copies. Both buffers now copy only the bytes read from the current stream position and never write unused capacity.
-	- Fixed voice connections and reconnects when Discord includes a path in the voice server endpoint, without changing URLs for existing host-only endpoints. (#959)
 	- Added AVIF detection and opt-in CDN formats for avatars, banners, guild images, custom emoji, and other supported assets.
 	- Exposed the application's bot user separately from its icon and Rich Presence invite cover, and corrected the CDN host for GIF stickers.
 	- Added experimental Components V2 thumbnail sizing for section accessories. Discord API support is not yet confirmed.
@@ -22,15 +18,12 @@ DisCatSharp Release Notes
 	- Added Components V2 overflow menus and menu action items, including validation, interaction payload parsing, and action-row and section-accessory support.
 	- Added audio resources to received embeds and clarified when a referenced thread-starter message can be unavailable.
 	- Unified Social SDK and lobby operations under `DiscordSocialSdkClient`.
-	- Added ASP.NET Core dependency-injection registration for the Social SDK client and webhook-message moderation helpers.
 	- Added bot-authenticated Social SDK provisional account, direct-message moderation, application identity, and game-stat profile operations. Provisional token responses are redacted from REST trace logs.
 	- Enabled text-channel message helpers and cloning for application channels.
 	- Removed .NET 9 support; library and test projects now target .NET 10 and .NET 11.
-	- Fixed entry-point command synchronization mutating its comparison snapshot, which could hide handler or description changes.
 	- Clarified Discord's permissions for retrieving bans and voice states and for pruning guild members.
 	- Added bot and OAuth lobby HTTP operations with typed lobby, member, message, and invite models.
 	- Allowed forum post creation in media channels and included uploaded files in forum and media thread creation requests.
-	- Prevented duplicate voice READY payloads from triggering a second protocol selection in the same session.
 	- Added OAuth authorization-response issuer validation for callbacks using Discord's `iss` parameter.
 	- Added attachment spoiler request state for uploads and edits, including a message-builder convenience method.
 	- Added component media content-scan metadata, self-harm flags, component embed layouts, and resolved-channel app permissions.
@@ -45,7 +38,7 @@ DisCatSharp Release Notes
     - Added guild and channel permission lookups for members and roles, with member/role helpers and optional implicit channel permissions.
     - Added an embedded NuGet package README across the main DisCatSharp, Attributes, and Analyzer package families.
     - Added `DiscordOAuth2ClientConfiguration` with a configurable shared RSA key-file path and atomic key publication so concurrent OAuth clients reliably load the same key without racing during creation.
-    - Stopped exposing OAuth client secrets through public getters on `DiscordOAuth2Client`, `DiscordOAuth2ClientConfiguration`, and ASP.NET Core OAuth ingress options.
+    - Stopped exposing OAuth client secrets through public getters on `DiscordOAuth2Client` and `DiscordOAuth2ClientConfiguration`.
     - Fixed `RingBuffer<T>.CopyTo` to respect the `index` parameter and validate that enough free slots exist before copying, preventing silent data corruption.
     - Hardened gateway dispatch: all `GuildsInternal` indexer accesses now use `TryGetValue` guards to prevent `KeyNotFoundException` on late-arriving or missing guild payloads.
     - Synchronized session state during reconnect under `_sessionStateLock` to close a TOCTOU race where `OnHelloAsync` could read a partially-cleared session ID and produce a malformed RESUME payload.
@@ -65,7 +58,7 @@ DisCatSharp Release Notes
     - Replaced fire-and-forget `Task.Run` gateway dispatch with an ordered `Channel<T>` queue and single-consumer loop per shard, guaranteeing FIFO cache and state mutations.
     - Added `GatewayDispatchMode` enum (`ConcurrentHandlers` / `SequentialHandlers`) configurable via `GatewayAdvancedConfiguration.DispatchMode`; defaults to `ConcurrentHandlers` (fire-and-forget user handlers after sequential cache mutations).
     - Routed `PRESENCE_UPDATE` to a dedicated unbounded channel and consumer task, decoupled from the main dispatch queue. Prevents high-volume presence spam from starving other gateway events.
-    - Added `AsyncEvent<TSender, TArgs>.HasHandlers` property; `OnPresenceUpdateEventAsync` now skips old-presence cloning, event args allocation, and `RaiseEventAsync` when no `PresenceUpdated` handlers are registered.
+    - Skipped old-presence cloning, event args allocation, and dispatch when no `PresenceUpdated` handlers are registered.
     - Added presence coalescing: the presence consumer drains all immediately available payloads, deduplicates by user ID (latest wins), and processes only the coalesced batch — eliminating redundant cache writes during burst updates.
     - Added 11 internal extension events on `DiscordClient` for reliable, ordered delivery to library extensions before public events fire. Extensions (AppCommands, CommandsNext, Interactivity, Lavalink, Voice) now subscribe to these instead of public events.
     - Moved `Proxy` from `RestConfiguration` to root `DiscordConfiguration` since it applies to both REST and Gateway connections.
@@ -98,6 +91,7 @@ DisCatSharp.Attributes Release Notes
 
 DisCatSharp.ApplicationCommands Release Notes
 
+    - Fixed entry-point command synchronization mutating its comparison snapshot, which could hide handler or description changes.
     - Added dedicated `SlashCommandChecksFailed` and `ContextMenuChecksFailed` events with new event args for modern checks-failed handling.
     - Updated command error flow to use dedicated checks-failed events instead of the older errored-event-only pattern.
     - Included follow-up fixes and regression coverage around application-command checks-failed behavior and execution logging.
@@ -155,8 +149,11 @@ DisCatSharp.Interactivity Release Notes
 
 DisCatSharp.Common Release Notes
 
+    - Fixed AsyncEvent silently dropping exceptions from handlers that finish before a configured timeout.
+    - Fixed the generic AsyncExecutor hanging even when its task had already finished.
+    - Fixed typed memory buffer read offsets and stream copies. Both buffers now copy only the bytes read from the current stream position and never write unused capacity.
+    - Added the `AsyncEvent<TSender, TArgs>.HasHandlers` property to check whether any handlers are registered.
     - Async manual reset events now signal immediately and schedule pending waiters asynchronously.
-    - No dedicated end-user feature changes.
     - Shared framework/package alignment was updated with the rest of the solution.
 
 DisCatSharp.Lavalink Release Notes
@@ -169,6 +166,8 @@ DisCatSharp.Lavalink Release Notes
 
 DisCatSharp.Voice Release Notes
 
+    - Fixed voice connections and reconnects when Discord includes a path in the voice server endpoint, without changing URLs for existing host-only endpoints. (#959)
+    - Prevented duplicate voice READY payloads from triggering a second protocol selection in the same session.
     - Scheduled voice setup and playback completion waiters asynchronously to keep their continuations off the gateway and audio loops.
     - Fixed voice handshake failures deadlocking on WebSocket cleanup.
     - Fixed the sole-member DAVE reset to discard the old ratchets and wait for the replacement group to establish.
@@ -207,6 +206,11 @@ DisCatSharp.Hosting.DependencyInjection Release Notes
 
     - No notable feature changes.
     - Dependency injection/hosting package alignment was updated as part of the current framework support refresh.
+
+DisCatSharp.Hosting.AspNetCore Release Notes
+
+    - Added ASP.NET Core dependency-injection registration for the Social SDK client and webhook-message moderation helpers.
+    - Stopped exposing OAuth client secrets through public getters on ASP.NET Core OAuth ingress options.
 
 DisCatSharp.Analyzer Release Notes
 
