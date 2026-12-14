@@ -59,11 +59,11 @@ items:
   - uid: DisCatSharp.Experimental.Entities.GcpAttachment
     name: GcpAttachment
     type: Class
-  - uid: DisCatSharp.Experimental.Entities.GcpAttachmentUploadInformation
-    name: GcpAttachmentUploadInformation
-    type: Class
   - uid: DisCatSharp.Experimental.Entities.GcpAttachmentsResponse
     name: GcpAttachmentsResponse
+    type: Class
+  - uid: DisCatSharp.Experimental.Entities.GcpAttachmentUploadInformation
+    name: GcpAttachmentUploadInformation
     type: Class
   - uid: DisCatSharp.Experimental.Entities.ScoreCursor
     name: ScoreCursor
@@ -87,11 +87,11 @@ items:
   - uid: DisCatSharp.Experimental.Enums.MemberSortType
     name: MemberSortType
     type: Enum
-  - uid: DisCatSharp.Experimental.Enums.SearchCursorType
-    name: SearchCursorType
-    type: Enum
   - uid: DisCatSharp.Experimental.Enums.SearchableEmbedType
     name: SearchableEmbedType
+    type: Enum
+  - uid: DisCatSharp.Experimental.Enums.SearchCursorType
+    name: SearchCursorType
     type: Enum
   - uid: DisCatSharp.Experimental.Enums.SortingMode
     name: SortingMode
