@@ -198,19 +198,23 @@ public class ApplicationModelDeserializationTests
 		Assert.Equal(["#FF0000", "#00FF00", "#0000FF"], user.VadColors?.Select(color => color.ToString()));
 	}
 
-	[Fact]
-	public void TransportApplicationPayload_MapsAgeRestrictionAndSelfLabels()
+	[Theory]
+	[InlineData("ADULT")]
+	[InlineData("EVERYONE")]
+	[InlineData("FUTURE_STATUS")]
+	public void TransportApplicationPayload_MapsAgeRestrictionAndSelfLabels(string status)
 	{
-		const string json = """
+		var json = $$"""
 		                    {
 		                      "id": "891436243903728565",
 		                      "name": "Wordle",
 		                      "description": "Official Wordle",
-		                      "developer_self_labels": ["label_a"],
+		                      "owner": { "id": "100000000000000001", "username": "app-owner" },
+		                      "developer_self_labels": [{{(status is "EVERYONE" ? "" : "1, 2, 3, 4, 5")}}],
 		                      "age_restriction": {
-		                        "status": "none",
+		                        "status": "{{status}}",
 		                        "restricted_by_discord": false,
-		                        "restricted_by_developer": true
+		                        "restricted_by_developer": {{(status is "EVERYONE" ? "false" : "true")}}
 		                      },
 		                      "can_edit_developer_self_labels": true
 		                    }
@@ -219,12 +223,14 @@ public class ApplicationModelDeserializationTests
 		var transport = Deserialize<TransportApplication>(json);
 
 		Assert.Empty(transport.AdditionalProperties);
-		Assert.Equal(["label_a"], transport.DeveloperSelfLabels);
-		Assert.NotNull(transport.AgeRestriction);
-		Assert.Equal("none", transport.AgeRestriction!.Status);
-		Assert.False(transport.AgeRestriction.RestrictedByDiscord);
-		Assert.True(transport.AgeRestriction.RestrictedByDeveloper);
-		Assert.True(transport.CanEditDeveloperSelfLabels);
+		var application = new DiscordApplication(transport);
+		string[] expectedLabels = status is "EVERYONE" ? [] : ["1", "2", "3", "4", "5"];
+		Assert.Equal(expectedLabels, application.DeveloperSelfLabels);
+		Assert.NotNull(application.AgeRestriction);
+		Assert.Equal(status, application.AgeRestriction.Status);
+		Assert.False(application.AgeRestriction.RestrictedByDiscord);
+		Assert.Equal(status is not "EVERYONE", application.AgeRestriction.RestrictedByDeveloper);
+		Assert.True(application.CanEditDeveloperSelfLabels);
 	}
 
 	private static T Deserialize<T>(string json)
