@@ -133,18 +133,25 @@ public class WebSocketClient : IWebSocketClient
 	///     Connects to a specified remote WebSocket endpoint.
 	/// </summary>
 	/// <param name="uri">The URI of the WebSocket endpoint.</param>
-	public async Task ConnectAsync(Uri uri)
-	{
-		// Disconnect first
-		try
-		{
-			await this.DisconnectAsync().ConfigureAwait(false);
-		}
-		catch
-		{ }
+	public Task ConnectAsync(Uri uri) => this.ConnectAsync(uri, CancellationToken.None);
 
-		// Disallow sending messages
-		await this._senderLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+	/// <summary>Connects the native transport with a caller-provided handshake deadline.</summary>
+	/// <param name="uri">The remote WebSocket endpoint.</param>
+	/// <param name="cancellationToken">Cancels the connection attempt.</param>
+	internal async Task ConnectAsync(Uri uri, CancellationToken cancellationToken)
+	{
+		cancellationToken.ThrowIfCancellationRequested();
+
+		// A fresh voice transport has nothing to close; preserve the normal reconnect path.
+		if (this._ws is not null || !cancellationToken.CanBeCanceled)
+			try
+			{
+				await this.DisconnectAsync().ConfigureAwait(false);
+			}
+			catch
+			{ }
+
+		await this._senderLock.WaitAsync(cancellationToken).ConfigureAwait(false);
 
 		try
 		{
@@ -168,7 +175,8 @@ public class WebSocketClient : IWebSocketClient
 
 			this._isClientClose = false;
 			this._isDisposed = false;
-			await this._ws.ConnectAsync(uri, this._socketToken).ConfigureAwait(false);
+			using var connect = cancellationToken.CanBeCanceled ? CancellationTokenSource.CreateLinkedTokenSource(this._socketToken, cancellationToken) : null;
+			await this._ws.ConnectAsync(uri, connect?.Token ?? this._socketToken).ConfigureAwait(false);
 			this._receiverTask = Task.Run(this.ReceiverLoopAsync, this._receiverToken);
 		}
 		finally
@@ -253,6 +261,28 @@ public class WebSocketClient : IWebSocketClient
 		}
 	}
 
+	/// <summary>Sends one short voice-state frame on the current open main Gateway socket.</summary>
+	/// <param name="message">The serialized voice-state payload.</param>
+	/// <param name="cancellationToken">Cancels waiting for the sender lock without tearing down the shared Gateway.</param>
+	internal async Task SendVoiceHandshakeAsync(string message, CancellationToken cancellationToken)
+	{
+		var socket = this._ws;
+		await this._senderLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+		try
+		{
+			if (socket?.State is not WebSocketState.Open || !ReferenceEquals(socket, this._ws))
+				throw new InvalidOperationException("The Gateway socket closed before the voice-state frame could be sent.");
+
+			cancellationToken.ThrowIfCancellationRequested();
+			// Canceling an in-flight native write can abort the entire shared Gateway socket.
+			await socket.SendAsync(Utilities.UTF8.GetBytes(message).AsMemory(), WebSocketMessageType.Text, true, CancellationToken.None).ConfigureAwait(false);
+		}
+		finally
+		{
+			this._senderLock.Release();
+		}
+	}
+
 	/// <summary>
 	///     Send a binary message to the WebSocket server.
 	/// </summary>
@@ -326,6 +356,24 @@ public class WebSocketClient : IWebSocketClient
 		this._socketTokenSource?.Dispose();
 		this._senderLock.Dispose();
 		GC.SuppressFinalize(this);
+	}
+
+	/// <summary>Aborts a failed private voice socket without waiting for a remote close handshake.</summary>
+	internal async Task AbortAndDrainAsync()
+	{
+		this._isClientClose = true;
+		try
+		{
+			this._receiverTokenSource?.Cancel();
+			this._socketTokenSource?.Cancel();
+			this._ws?.Abort();
+			if (this._receiverTask is { } receiver)
+				await receiver.ConfigureAwait(false);
+		}
+		finally
+		{
+			this.Dispose();
+		}
 	}
 
 	/// <summary>

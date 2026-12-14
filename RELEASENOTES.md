@@ -171,6 +171,7 @@ DisCatSharp.Lavalink Release Notes
 
 DisCatSharp.Voice Release Notes
 
+    - Added a 30-second voice join deadline and cancellation, cleaned up failed joins, and prevented overlapping joins from overwriting one another.
     - Fixed voice connections and reconnects when Discord includes a path in the voice server endpoint, without changing URLs for existing host-only endpoints. (#959)
     - Prevented duplicate voice READY payloads from triggering a second protocol selection in the same session.
     - Scheduled voice setup and playback completion waiters asynchronously to keep their continuations off the gateway and audio loops.

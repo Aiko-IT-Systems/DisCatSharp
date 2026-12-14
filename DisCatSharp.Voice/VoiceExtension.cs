@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Concurrent;
+using System.Threading;
 using System.Threading.Tasks;
 
 using DisCatSharp.Entities;
 using DisCatSharp.Enums;
 using DisCatSharp.EventArgs;
+using DisCatSharp.Net.WebSocket;
 using DisCatSharp.Voice.Logging;
 using DisCatSharp.Voice.Payloads;
 
@@ -29,15 +31,14 @@ public sealed class VoiceExtension : BaseExtension
 	/// </summary>
 	private readonly VoiceConfiguration _configuration;
 
-	/// <summary>
-	///     Gets or sets the voice server updates.
-	/// </summary>
-	private readonly ConcurrentDictionary<ulong, TaskCompletionSource<VoiceServerUpdateEventArgs>> _voiceServerUpdates;
+	/// <summary>The deadline for the main Gateway and voice transport handshake together.</summary>
+	private static readonly TimeSpan s_joinTimeout = TimeSpan.FromSeconds(30);
 
-	/// <summary>
-	///     Gets or sets the voice state updates.
-	/// </summary>
-	private readonly ConcurrentDictionary<ulong, TaskCompletionSource<VoiceStateUpdateEventArgs>> _voiceStateUpdates;
+	/// <summary>The time a caller waits for best-effort cleanup before it continues in the background.</summary>
+	private static readonly TimeSpan s_cleanupTimeout = TimeSpan.FromSeconds(5);
+
+	/// <summary>One attempt per guild, retained until failure cleanup cannot interfere with a later join.</summary>
+	private readonly ConcurrentDictionary<ulong, VoiceJoin> _joins = new();
 
 	/// <summary>
 	///     Initializes a new instance of the <see cref="VoiceExtension" /> class.
@@ -49,8 +50,6 @@ public sealed class VoiceExtension : BaseExtension
 		this.IsIncomingEnabled = config.EnableIncoming;
 
 		this._activeConnections = new();
-		this._voiceStateUpdates = new();
-		this._voiceServerUpdates = new();
 	}
 
 	/// <summary>
@@ -75,76 +74,153 @@ public sealed class VoiceExtension : BaseExtension
 		this.Client.InternalVoiceServerUpdated.Register(this.Client_VoiceServerUpdate);
 	}
 
-	/// <summary>
-	///     Create a Voice connection for the specified channel.
-	/// </summary>
-	/// <param name="channel">Channel to connect to.</param>
+	/// <summary>Creates a voice connection with a 30-second handshake deadline.</summary>
+	/// <param name="channel">The voice or stage channel on this client.</param>
 	/// <param name="muted">Whether to connect as muted.</param>
 	/// <param name="deafened">Whether to connect as deafened.</param>
-	/// <returns>Voice connection for this channel.</returns>
-	public async Task<VoiceConnection> ConnectAsync(DiscordChannel channel, bool? muted = null, bool? deafened = null)
+	/// <returns>The ready voice connection.</returns>
+	/// <exception cref="TimeoutException">The handshake did not finish in time.</exception>
+	public Task<VoiceConnection> ConnectAsync(DiscordChannel channel, bool? muted = null, bool? deafened = null)
+		=> this.ConnectAsync(channel, muted, deafened, CancellationToken.None);
+
+	/// <summary>Creates a voice connection with a cancellable, 30-second handshake deadline.</summary>
+	/// <param name="channel">The voice or stage channel on this client.</param>
+	/// <param name="muted">Whether to connect as muted.</param>
+	/// <param name="deafened">Whether to connect as deafened.</param>
+	/// <param name="cancellationToken">Cancels the connection attempt.</param>
+	/// <returns>The ready voice connection.</returns>
+	/// <exception cref="InvalidOperationException">This guild already has an active or pending connection, or the client lacks permission to join.</exception>
+	/// <exception cref="OperationCanceledException">The caller canceled the handshake.</exception>
+	/// <exception cref="TimeoutException">The handshake did not finish in time.</exception>
+	public async Task<VoiceConnection> ConnectAsync(DiscordChannel channel, bool? muted, bool? deafened, CancellationToken cancellationToken)
 	{
-		if (channel.Type != ChannelType.Voice && channel.Type != ChannelType.Stage)
+		ArgumentNullException.ThrowIfNull(channel);
+		cancellationToken.ThrowIfCancellationRequested();
+
+		if (channel.Type is not (ChannelType.Voice or ChannelType.Stage))
 			throw new ArgumentException("Invalid channel specified; needs to be voice or stage channel", nameof(channel));
 
-		if (channel.Guild == null)
-			throw new ArgumentException("Invalid channel specified; needs to be guild channel", nameof(channel));
+		if (!ReferenceEquals(channel.Discord, this.Client) || channel.Guild is not { } guild)
+			throw new ArgumentException("The voice channel must belong to this client.", nameof(channel));
 
-		if (!channel.PermissionsFor(channel.Guild.CurrentMember).HasPermission(Permissions.AccessChannels | Permissions.UseVoice))
+		if (!channel.PermissionsFor(guild.CurrentMember).HasPermission(Permissions.AccessChannels | Permissions.UseVoice))
 			throw new InvalidOperationException("You need AccessChannels and UseVoice permission to connect to this voice channel");
 
-		var gld = channel.Guild;
-		if (this._activeConnections.ContainsKey(gld.Id))
-			throw new InvalidOperationException("This guild already has a voice connection");
+		var gateway = this.Client.WebSocketClient ?? throw new InvalidOperationException("The Gateway is not connected.");
+		var join = new VoiceJoin(channel.Id);
+		if (!this._joins.TryAdd(guild.Id, join))
+			throw new InvalidOperationException("This guild already has a voice join in progress.");
 
-		var vstut = new TaskCompletionSource<VoiceStateUpdateEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
-		var vsrut = new TaskCompletionSource<VoiceServerUpdateEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
-		this._voiceStateUpdates[gld.Id] = vstut;
-		this._voiceServerUpdates[gld.Id] = vsrut;
-
-		var vsd = new VoiceDispatchPayload
-		{
-			OpCode = 4,
-			Payload = new VoiceStateUpdatePayload
-			{
-				GuildId = gld.Id,
-				ChannelId = channel.Id,
-				Deafened = deafened,
-				Muted = muted
-			}
-		};
-		var vsj = JsonConvert.SerializeObject(vsd, Formatting.None);
-		await (channel.Discord as DiscordClient).WsSendAsync(vsj).ConfigureAwait(false);
-
-		var vstu = await vstut.Task.ConfigureAwait(false);
-		var vstup = new VoiceStateUpdatePayload
-		{
-			SessionId = vstu.SessionId,
-			UserId = vstu.User.Id
-		};
-		var vsru = await vsrut.Task.ConfigureAwait(false);
-		var vsrup = new VoiceServerUpdatePayload
-		{
-			Endpoint = vsru.Endpoint,
-			GuildId = vsru.Guild.Id,
-			Token = vsru.VoiceToken
-		};
-
-		var vnc = new VoiceConnection(this.Client, gld, channel, this._configuration, vsrup, vstup);
-		vnc.VoiceDisconnected += this.Vnc_VoiceDisconnected;
+		using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+		deadline.CancelAfter(s_joinTimeout);
+		var token = deadline.Token;
+		Task? gatewaySend = null;
+		Task? transportConnect = null;
+		VoiceConnection? connection = null;
+		var connected = false;
 		try
 		{
-			await vnc.ConnectAsync().ConfigureAwait(false);
-			await vnc.WaitForReadyAsync().ConfigureAwait(false);
+			if (this._activeConnections.ContainsKey(guild.Id))
+				throw new InvalidOperationException("This guild already has a voice connection.");
+
+			token.ThrowIfCancellationRequested();
+			gatewaySend = SendVoiceStateAsync(gateway, guild.Id, channel.Id, muted, deafened, token);
+			await gatewaySend.WaitAsync(token).ConfigureAwait(false);
+			var state = await join.State.Task.WaitAsync(token).ConfigureAwait(false);
+			var server = await join.Server.Task.WaitAsync(token).ConfigureAwait(false);
+
+			token.ThrowIfCancellationRequested();
+			connection = new(this.Client, guild, channel, this._configuration,
+				new VoiceServerUpdatePayload { GuildId = guild.Id, Endpoint = server.Endpoint, Token = server.VoiceToken },
+				new VoiceStateUpdatePayload { SessionId = state.SessionId, UserId = state.User.Id });
+			transportConnect = connection.ConnectAsync(token);
+			await transportConnect.WaitAsync(token).ConfigureAwait(false);
+			await connection.WaitForReadyAsync(token).ConfigureAwait(false);
+			token.ThrowIfCancellationRequested();
+
+			connection.VoiceDisconnected += this.Vnc_VoiceDisconnected;
+			this._activeConnections[guild.Id] = connection;
+			connected = true;
+			return connection;
 		}
-		catch
+		catch (OperationCanceledException ex) when (deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
 		{
-			vnc.Dispose();
-			throw;
+			throw new TimeoutException("Voice connection did not become ready within 30 seconds.", ex);
+		}
+		finally
+		{
+			if (connected || gatewaySend is null)
+				this._joins.TryRemove(new(guild.Id, join));
+			else
+			{
+				var cleanup = this.CleanFailedJoinAsync(guild.Id, join, gateway, gatewaySend, connection, transportConnect);
+				try
+				{
+					await cleanup.WaitAsync(s_cleanupTimeout).ConfigureAwait(false);
+				}
+				catch (TimeoutException)
+				{
+					this.Client.Logger.LogWarning("Voice cleanup for guild {GuildId} is still running; wait for it before retrying.", guild.Id);
+				}
+			}
+		}
+	}
+
+	/// <summary>Closes local media and leaves the original Gateway before admitting another attempt.</summary>
+	/// <param name="guildId">The guild affected by the join.</param>
+	/// <param name="join">The reservation that owns this cleanup.</param>
+	/// <param name="gateway">The original Gateway transport, never a later socket.</param>
+	/// <param name="gatewaySend">The possibly unfinished Gateway join send.</param>
+	/// <param name="connection">The partially prepared voice connection, if constructed.</param>
+	/// <param name="transportConnect">A possibly unfinished custom voice WebSocket handshake.</param>
+	private async Task CleanFailedJoinAsync(ulong guildId, VoiceJoin join, IWebSocketClient gateway, Task gatewaySend,
+		VoiceConnection? connection, Task? transportConnect)
+	{
+		try
+		{
+			await Task.WhenAll(StopTransportAsync(), ReleaseGatewayAsync()).ConfigureAwait(false);
+		}
+		finally
+		{
+			this._joins.TryRemove(new(guildId, join));
 		}
 
-		this._activeConnections[gld.Id] = vnc;
-		return vnc;
+		async Task ReleaseGatewayAsync()
+		{
+			// The pending write can outlive the caller's wait. Never send leave ahead of it.
+			await ObserveHandshakeAsync(gatewaySend).ConfigureAwait(false);
+			await this.TrySendLeaveAsync(guildId, gateway).ConfigureAwait(false);
+		}
+
+		async Task StopTransportAsync()
+		{
+			if (connection is null)
+				return;
+			try
+			{
+				await connection.AbortHandshakeAsync().ConfigureAwait(false);
+			}
+			catch (Exception ex)
+			{
+				this.Client.Logger.LogWarning(ex, "Could not close the failed voice transport for guild {GuildId}.", guildId);
+			}
+			await ObserveHandshakeAsync(transportConnect).ConfigureAwait(false);
+		}
+	}
+
+	/// <summary>Observes the completion of a prior send or connect without replacing the original join error.</summary>
+	/// <param name="task">The operation to settle, if it started.</param>
+	private static async Task ObserveHandshakeAsync(Task? task)
+	{
+		try
+		{
+			if (task is not null)
+				await task.ConfigureAwait(false);
+		}
+		catch (Exception)
+		{
+			// The original wait is responsible for reporting this outcome.
+		}
 	}
 
 	/// <summary>
@@ -154,27 +230,57 @@ public sealed class VoiceExtension : BaseExtension
 	/// <returns>Voice connection for the specified guild.</returns>
 	public VoiceConnection GetConnection(DiscordGuild guild) => this._activeConnections.TryGetValue(guild.Id, out var value) ? value : null;
 
-	/// <summary>
-	///     Removes an active connection and signals gateway disconnect for the guild.
-	/// </summary>
+	/// <summary>Leaves voice before releasing the active connection's reservation.</summary>
 	/// <param name="guild">Guild whose voice connection was disconnected.</param>
-	/// <returns>A task representing disconnect propagation to the gateway.</returns>
 	private async Task Vnc_VoiceDisconnected(DiscordGuild guild)
 	{
-		if (this._activeConnections.ContainsKey(guild.Id))
+		try
+		{
+			if (this.Client.WebSocketClient is { } gateway)
+				await this.TrySendLeaveAsync(guild.Id, gateway).ConfigureAwait(false);
+		}
+		finally
+		{
 			this._activeConnections.TryRemove(guild.Id, out _);
+		}
+	}
 
-		var vsd = new VoiceDispatchPayload
+	/// <summary>Sends a best-effort leave without touching a replacement Gateway transport.</summary>
+	/// <param name="guildId">The guild containing the voice state.</param>
+	/// <param name="gateway">The socket that owns the voice state.</param>
+	private async Task TrySendLeaveAsync(ulong guildId, IWebSocketClient gateway)
+	{
+		if (!ReferenceEquals(gateway, this.Client.WebSocketClient))
+			return;
+		try
+		{
+			using var deadline = new CancellationTokenSource(s_cleanupTimeout);
+			await SendVoiceStateAsync(gateway, guildId, null, null, null, deadline.Token).ConfigureAwait(false);
+		}
+		catch (Exception ex)
+		{
+			this.Client.Logger.LogWarning(ex, "Could not send voice leave for guild {GuildId}.", guildId);
+		}
+	}
+
+	/// <summary>Writes a join or leave request to the owning main Gateway transport.</summary>
+	/// <param name="gateway">The specific Gateway socket to send on.</param>
+	/// <param name="guildId">The guild containing the voice state.</param>
+	/// <param name="channelId">The channel to join, or null to leave.</param>
+	/// <param name="muted">Requested self mute.</param>
+	/// <param name="deafened">Requested self deafen.</param>
+	/// <param name="cancellationToken">Cancels waiting to start a send on the built-in transport.</param>
+	private static async Task SendVoiceStateAsync(IWebSocketClient gateway, ulong guildId, ulong? channelId, bool? muted, bool? deafened,
+		CancellationToken cancellationToken)
+	{
+		var json = JsonConvert.SerializeObject(new VoiceDispatchPayload
 		{
 			OpCode = 4,
-			Payload = new VoiceStateUpdatePayload
-			{
-				GuildId = guild.Id,
-				ChannelId = null
-			}
-		};
-		var vsj = JsonConvert.SerializeObject(vsd, Formatting.None);
-		await (guild.Discord as DiscordClient).WsSendAsync(vsj).ConfigureAwait(false);
+			Payload = new VoiceStateUpdatePayload { GuildId = guildId, ChannelId = channelId, Muted = muted, Deafened = deafened }
+		}, Formatting.None);
+		await (gateway is WebSocketClient native && native.GetType() == typeof(WebSocketClient)
+			? native.SendVoiceHandshakeAsync(json, cancellationToken)
+			: gateway.SendMessageAsync(json)).ConfigureAwait(false);
 	}
 
 	/// <summary>
@@ -185,32 +291,19 @@ public sealed class VoiceExtension : BaseExtension
 	/// <returns>A completed task.</returns>
 	private Task Client_VoiceStateUpdate(DiscordClient client, VoiceStateUpdateEventArgs e)
 	{
-		var gld = e.Guild;
-		if (gld is null)
+		if (e.Guild is not { } guild || e.User is null || e.User.Id != this.Client.CurrentUser?.Id)
 			return Task.CompletedTask;
 
-		if (e.User is null)
-			return Task.CompletedTask;
-
-		if (e.User.Id == this.Client.CurrentUser.Id)
+		if (this._activeConnections.TryGetValue(guild.Id, out var connection))
 		{
-			if (e.After.Channel is null && this._activeConnections.TryRemove(gld.Id, out var ac))
-				ac.Disconnect();
-
-			if (this._activeConnections.TryGetValue(e.Guild.Id, out var vnc))
-				vnc.TargetChannel = e.Channel;
-
-			if (this._voiceStateUpdates.ContainsKey(gld.Id))
-			{
-				this.Client.Logger.VoiceDebug(VoiceEvents.VoiceHandshake,
-					"[Voice] VOICE_STATE_UPDATE for bot: session_id={SessionId} channel={Channel} sessionNull={SNull} channelNull={CNull}",
-					e.SessionId ?? "(null)", e.Channel?.Name ?? "(null)",
-					string.IsNullOrWhiteSpace(e.SessionId), e.Channel is null);
-			}
-
-			if (!string.IsNullOrWhiteSpace(e.SessionId) && e.Channel is not null && this._voiceStateUpdates.TryRemove(gld.Id, out var xe))
-				xe.SetResult(e);
+			if (e.After.Channel is null)
+				connection.Disconnect();
+			else if (e.Channel is { } channel)
+				connection.TargetChannel = channel;
 		}
+
+		if (this._joins.TryGetValue(guild.Id, out var join) && e.Channel?.Id == join.ChannelId && !string.IsNullOrWhiteSpace(e.SessionId))
+			join.State.TrySetResult(e);
 
 		return Task.CompletedTask;
 	}
@@ -227,7 +320,10 @@ public sealed class VoiceExtension : BaseExtension
 		if (gld is null)
 			return Task.CompletedTask;
 
-		if (this._activeConnections.TryGetValue(e.Guild.Id, out var vnc))
+		if (!string.IsNullOrWhiteSpace(e.Endpoint) && !string.IsNullOrWhiteSpace(e.VoiceToken) && this._joins.TryGetValue(gld.Id, out var join))
+			join.Server.TrySetResult(e);
+
+		if (this._activeConnections.TryGetValue(gld.Id, out var vnc))
 		{
 			vnc.ServerData = new()
 			{
@@ -248,12 +344,20 @@ public sealed class VoiceExtension : BaseExtension
 				TaskScheduler.Default);
 		}
 
-		if (this._voiceServerUpdates.ContainsKey(gld.Id))
-		{
-			this._voiceServerUpdates.TryRemove(gld.Id, out var xe);
-			xe?.SetResult(e);
-		}
-
 		return Task.CompletedTask;
+	}
+
+	/// <summary>Owns the pair of Gateway replies needed by a single voice join.</summary>
+	/// <param name="channelId">The requested channel, used to reject unrelated or stale state updates.</param>
+	private sealed class VoiceJoin(ulong channelId)
+	{
+		/// <summary>The only channel whose voice state can satisfy the join.</summary>
+		internal ulong ChannelId { get; } = channelId;
+
+		/// <summary>The bot's voice state for the requested channel.</summary>
+		internal TaskCompletionSource<VoiceStateUpdateEventArgs> State { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		/// <summary>The new server credentials for this guild.</summary>
+		internal TaskCompletionSource<VoiceServerUpdateEventArgs> Server { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 	}
 }

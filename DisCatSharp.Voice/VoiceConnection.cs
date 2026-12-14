@@ -145,7 +145,10 @@ public sealed class VoiceConnection : IDisposable
 	/// <summary>
 	///     Gets or sets a value indicating whether is disposed.
 	/// </summary>
-	private bool _isDisposed;
+	private volatile bool _isDisposed;
+
+	/// <summary>Claims transport and resource disposal once, including concurrent error cleanup.</summary>
+	private int _disposalStarted;
 
 	/// <summary>
 	///     Gets or sets a value indicating whether is initialized.
@@ -641,8 +644,17 @@ public sealed class VoiceConnection : IDisposable
 	///     Disconnects and disposes this voice connection.
 	/// </summary>
 	public void Dispose()
+		=> this.DisposeCoreAsync(false).ConfigureAwait(false).GetAwaiter().GetResult();
+
+	/// <summary>Aborts an incomplete handshake and releases its private transports.</summary>
+	internal Task AbortHandshakeAsync() => this.DisposeCoreAsync(true);
+
+	/// <summary>Closes this connection and disposes resources owned by it.</summary>
+	/// <param name="abortHandshake">Closes immediately instead of waiting for a remote close handshake.</param>
+	private async Task DisposeCoreAsync(bool abortHandshake)
 	{
-		ObjectDisposedException.ThrowIf(this._isDisposed, this);
+		if (Interlocked.Exchange(ref this._disposalStarted, 1) is not 0)
+			return;
 
 		try
 		{
@@ -651,6 +663,8 @@ public sealed class VoiceConnection : IDisposable
 			this._tokenSource?.Cancel();
 			this._senderTokenSource?.Cancel();
 			this._receiverTokenSource?.Cancel();
+			this._keepaliveTokenSource?.Cancel();
+			this._transmitChannel?.Writer.TryComplete();
 		}
 		catch (Exception ex)
 		{
@@ -658,17 +672,45 @@ public sealed class VoiceConnection : IDisposable
 			this._discord.Logger.LogError(ex, "{Message}", ex.Message);
 		}
 
-		try
-		{
-			this._voiceWs.DisconnectAsync().ConfigureAwait(false).GetAwaiter().GetResult();
-			this._udpClient.Close();
-		}
-		catch
-		{ }
+		if (abortHandshake)
+			this.CloseUdpTransport();
 
 		try
 		{
-			this._keepaliveTokenSource?.Cancel();
+			if (this._voiceWs is { } socket)
+			{
+				if (!abortHandshake)
+					await socket.DisconnectAsync().ConfigureAwait(false);
+				else
+				{
+					socket.Disconnected -= this.VoiceWS_SocketClosed;
+					socket.MessageReceived -= this.VoiceWS_SocketMessage;
+					socket.Connected -= this.VoiceWS_SocketOpened;
+					socket.ExceptionThrown -= this.VoiceWs_SocketException;
+					if (socket is WebSocketClient native && native.GetType() == typeof(WebSocketClient))
+						await native.AbortAndDrainAsync().ConfigureAwait(false);
+					else
+						await Task.Run(socket.Dispose).ConfigureAwait(false);
+				}
+			}
+		}
+		catch (Exception ex)
+		{
+			this._voiceLogger.LogWarning(ex, "Could not close the voice WebSocket.");
+		}
+
+		if (!abortHandshake)
+			this.CloseUdpTransport();
+		else
+		{
+			await this.WaitForStoppedUdpTasksAsync().ConfigureAwait(false);
+			while (this._transmitChannel.Reader.TryRead(out var packet))
+				if (packet.RentedBuffer is not null)
+					ArrayPool<byte>.Shared.Return(packet.RentedBuffer);
+		}
+
+		try
+		{
 			this.ClearAudioSenders();
 			this._tokenSource?.Dispose();
 			this._senderTokenSource?.Dispose();
@@ -692,8 +734,21 @@ public sealed class VoiceConnection : IDisposable
 			this._discord.Logger.LogError(ex, "{Message}", ex.Message);
 		}
 
-		this.VoiceDisconnected?.Invoke(this._guild);
+		_ = this.VoiceDisconnected?.Invoke(this._guild);
 		GC.SuppressFinalize(this);
+	}
+
+	/// <summary>Closes voice UDP independently of WebSocket shutdown errors.</summary>
+	private void CloseUdpTransport()
+	{
+		try
+		{
+			this._udpClient?.Close();
+		}
+		catch (Exception ex)
+		{
+			this._voiceLogger.LogWarning(ex, "Could not close the voice UDP transport.");
+		}
 	}
 
 	/// <summary>
@@ -888,12 +943,16 @@ public sealed class VoiceConnection : IDisposable
 	/// <summary>
 	///     Connects to the specified voice channel.
 	/// </summary>
+	/// <param name="cancellationToken">Cancels the built-in transport's WebSocket handshake.</param>
 	/// <returns>A task representing the connection operation.</returns>
-	internal Task ConnectAsync()
+	internal Task ConnectAsync(CancellationToken cancellationToken = default)
 	{
 		var uri = this.VoiceWebSocketUri;
 		this._voiceLogger.VoiceDebug(VoiceEvents.VoiceHandshake, "[Voice] Connecting to voice WS: {Uri}", uri);
-		return this._voiceWs.ConnectAsync(uri);
+		cancellationToken.ThrowIfCancellationRequested();
+		return this._voiceWs is WebSocketClient native && native.GetType() == typeof(WebSocketClient) && cancellationToken.CanBeCanceled
+			? native.ConnectAsync(uri, cancellationToken)
+			: this._voiceWs.ConnectAsync(uri);
 	}
 
 	/// <summary>
@@ -983,9 +1042,10 @@ public sealed class VoiceConnection : IDisposable
 	/// <summary>
 	///     Waits until the voice connection has completed handshake readiness.
 	/// </summary>
+	/// <param name="cancellationToken">Cancels the wait for readiness.</param>
 	/// <returns>A task that completes once voice transport is ready.</returns>
-	internal Task WaitForReadyAsync()
-		=> this._readyWait.Task.WaitAsync(TimeSpan.FromSeconds(30));
+	internal Task WaitForReadyAsync(CancellationToken cancellationToken = default)
+		=> this._readyWait.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
 
 	/// <summary>
 	///     Enqueues a raw PCM packet for outbound transmission.
