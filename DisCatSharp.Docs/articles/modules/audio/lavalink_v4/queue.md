@@ -8,6 +8,8 @@ author: DisCatSharp Team
 
 The Lavalink module provides a built-in queue system for managing audio tracks. The queue system allows you to add, remove, and manipulate tracks in a guild-specific queue.
 
+Each Discord client owns its own queues. Reconnecting to Lavalink or recreating a player for the same guild on that client keeps the queue, even when switching nodes. A new Discord client starts with empty queues.
+
 ## Enabling the Queue System
 The queue system is disabled by default, To use the queue system, you must enable it in your [`LavalinkConfiguration`](xref:DisCatSharp.Lavalink.LavalinkConfiguration):
 

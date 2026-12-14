@@ -108,18 +108,16 @@ public sealed class LavalinkGuildPlayer
 		this.CurrentUsersInternal.Add(this.Discord.CurrentUser.Id, this.Discord.CurrentUser);
 		this.TrackEnded += this.OnTrackEnded;
 		if (this.QUEUE_SYSTEM_ENABLED)
-			QueueInternal.TryAdd(guildId, new());
+			this.Queues.GetOrAdd(guildId, static _ => new());
 	}
 
-	/// <summary>
-	///     Gets the internal queue of tracks for each guild.
-	/// </summary>
-	internal static ConcurrentDictionary<ulong, LavalinkQueue<LavalinkTrack>> QueueInternal { get; } = new();
+	/// <summary>Gets the guild queues shared by this client's Lavalink sessions.</summary>
+	private ConcurrentDictionary<ulong, LavalinkQueue<LavalinkTrack>> Queues => this.Session.Extension.GuildQueues;
 
 	/// <summary>
 	///     Gets the queue.
 	/// </summary>
-	public IReadOnlyList<LavalinkTrack> Queue => [.. QueueInternal.GetOrAdd(this.GuildId, new LavalinkQueue<LavalinkTrack>())];
+	public IReadOnlyList<LavalinkTrack> Queue => [.. this.Queues.GetOrAdd(this.GuildId, static _ => new())];
 
 	/// <summary>
 	///     Gets whether the built-in queue system is enabled.
@@ -700,7 +698,7 @@ public sealed class LavalinkGuildPlayer
 		if (!this.QUEUE_SYSTEM_ENABLED)
 			return;
 
-		QueueInternal.GetOrAdd(this.GuildId, new LavalinkQueue<LavalinkTrack>()).Enqueue(track);
+		this.Queues.GetOrAdd(this.GuildId, static _ => new()).Enqueue(track);
 	}
 
 	/// <summary>
@@ -726,7 +724,7 @@ public sealed class LavalinkGuildPlayer
 		if (!this.QUEUE_SYSTEM_ENABLED)
 			return;
 
-		if (QueueInternal.TryGetValue(this.GuildId, out var queue))
+		if (this.Queues.TryGetValue(this.GuildId, out var queue))
 			queue.InsertAt(index, track);
 	}
 
@@ -740,7 +738,7 @@ public sealed class LavalinkGuildPlayer
 		if (!this.QUEUE_SYSTEM_ENABLED)
 			return;
 
-		if (QueueInternal.TryGetValue(this.GuildId, out var queue))
+		if (this.Queues.TryGetValue(this.GuildId, out var queue))
 			queue.InsertRange(index, tracks);
 	}
 
@@ -757,7 +755,7 @@ public sealed class LavalinkGuildPlayer
 			return false;
 		}
 
-		if (QueueInternal.TryGetValue(this.GuildId, out var queue) && queue.TryPeek(out var result))
+		if (this.Queues.TryGetValue(this.GuildId, out var queue) && queue.TryPeek(out var result))
 		{
 			track = result;
 			return true;
@@ -775,7 +773,7 @@ public sealed class LavalinkGuildPlayer
 		if (!this.QUEUE_SYSTEM_ENABLED)
 			return;
 
-		if (QueueInternal.TryGetValue(this.GuildId, out var queue))
+		if (this.Queues.TryGetValue(this.GuildId, out var queue))
 			queue.Shuffle();
 	}
 
@@ -787,7 +785,7 @@ public sealed class LavalinkGuildPlayer
 		if (!this.QUEUE_SYSTEM_ENABLED)
 			return;
 
-		if (QueueInternal.TryGetValue(this.GuildId, out var queue))
+		if (this.Queues.TryGetValue(this.GuildId, out var queue))
 			queue.Reverse();
 	}
 
@@ -800,7 +798,7 @@ public sealed class LavalinkGuildPlayer
 		if (!this.QUEUE_SYSTEM_ENABLED)
 			return;
 
-		if (QueueInternal.TryGetValue(this.GuildId, out var queue))
+		if (this.Queues.TryGetValue(this.GuildId, out var queue))
 			queue.Remove(track);
 	}
 
@@ -810,7 +808,7 @@ public sealed class LavalinkGuildPlayer
 	/// <param name="identifier">The title (identifier) of the track to remove.</param>
 	public void RemoveFromQueue(string identifier)
 	{
-		if (!this.QUEUE_SYSTEM_ENABLED || !QueueInternal.TryGetValue(this.GuildId, out var queue))
+		if (!this.QUEUE_SYSTEM_ENABLED || !this.Queues.TryGetValue(this.GuildId, out var queue))
 			return;
 
 		var trackToRemove = queue.FirstOrDefault(x => x.Info.Title == identifier);
@@ -827,7 +825,7 @@ public sealed class LavalinkGuildPlayer
 		if (!this.QUEUE_SYSTEM_ENABLED)
 			return;
 
-		if (QueueInternal.TryGetValue(this.GuildId, out var queue))
+		if (this.Queues.TryGetValue(this.GuildId, out var queue))
 			queue.RemoveAt(index);
 	}
 
@@ -841,7 +839,7 @@ public sealed class LavalinkGuildPlayer
 		if (!this.QUEUE_SYSTEM_ENABLED)
 			return;
 
-		if (QueueInternal.TryGetValue(this.GuildId, out var queue))
+		if (this.Queues.TryGetValue(this.GuildId, out var queue))
 			queue.RemoveRange(index, count);
 	}
 
@@ -853,7 +851,7 @@ public sealed class LavalinkGuildPlayer
 		if (!this.QUEUE_SYSTEM_ENABLED)
 			return;
 
-		if (QueueInternal.TryGetValue(this.GuildId, out var queue))
+		if (this.Queues.TryGetValue(this.GuildId, out var queue))
 			queue.Clear();
 	}
 
@@ -886,7 +884,7 @@ public sealed class LavalinkGuildPlayer
 		while (this._queueTsc is not null)
 			await Task.Delay(TimeSpan.FromSeconds(1));
 
-		var queue = QueueInternal.GetOrAdd(this.GuildId, new LavalinkQueue<LavalinkTrack>());
+		var queue = this.Queues.GetOrAdd(this.GuildId, static _ => new());
 		LavalinkTrack? nextTrack;
 
 		if (this._repeatMode == RepeatMode.Current && this._currentTrack is not null)

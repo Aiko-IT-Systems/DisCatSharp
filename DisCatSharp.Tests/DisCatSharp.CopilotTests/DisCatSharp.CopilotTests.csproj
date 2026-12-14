@@ -23,6 +23,7 @@
 		<ProjectReference Include="..\..\DisCatSharp.ApplicationCommands\DisCatSharp.ApplicationCommands.csproj" />
 		<ProjectReference Include="..\..\DisCatSharp.CommandsNext\DisCatSharp.CommandsNext.csproj" />
 		<ProjectReference Include="..\..\DisCatSharp.Interactivity\DisCatSharp.Interactivity.csproj" />
+		<ProjectReference Include="..\..\DisCatSharp.Lavalink\DisCatSharp.Lavalink.csproj" />
 		<ProjectReference Include="..\..\DisCatSharp.Hosting.DependencyInjection\DisCatSharp.Hosting.DependencyInjection.csproj" />
 		<ProjectReference Include="..\..\DisCatSharp.Voice\DisCatSharp.Voice.csproj" />
 		<ProjectReference Include="..\..\DisCatSharp.Voice.Natives\DisCatSharp.Voice.Natives.csproj" />

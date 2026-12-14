@@ -163,6 +163,7 @@ DisCatSharp.Common Release Notes
 
 DisCatSharp.Lavalink Release Notes
 
+    - Isolated built-in guild queues per Discord client while retaining tracks across Lavalink reconnects and player recreation on the same client.
     - Scheduled voice setup and queue continuations asynchronously. The next queued track starts after the previous track's post-play hook and repeat bookkeeping finish.
     - Fixed a regression affecting player updates when switching the bot's voice channel while using Lavalink.
     - Included follow-up Lavalink session/internal cleanup and removed obsolete archived Lavalink v1 sources from the maintained tree.

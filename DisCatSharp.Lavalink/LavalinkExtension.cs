@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 
 using DisCatSharp.Common.Utilities;
 using DisCatSharp.Entities;
+using DisCatSharp.Lavalink.Entities;
 using DisCatSharp.Lavalink.EventArgs;
 using DisCatSharp.Net;
 using DisCatSharp.Telemetry;
@@ -22,6 +23,9 @@ public sealed class LavalinkExtension : BaseExtension
 	///     The internal dictionary of connected Lavalink sessions.
 	/// </summary>
 	private readonly ConcurrentDictionary<ConnectionEndpoint, LavalinkSession> _connectedSessions = new();
+
+	/// <summary>Guild queues owned by this Discord client, retained when a Lavalink node or player is recreated.</summary>
+	internal ConcurrentDictionary<ulong, LavalinkQueue<LavalinkTrack>> GuildQueues { get; } = new();
 
 	/// <summary>
 	///     Triggers when a Lavalink session connects.
