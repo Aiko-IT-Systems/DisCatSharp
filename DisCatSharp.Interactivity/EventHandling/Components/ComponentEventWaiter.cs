@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 using ConcurrentCollections;
@@ -21,6 +21,12 @@ internal class ComponentEventWaiter : IDisposable
 	private readonly ConcurrentHashSet<ComponentCollectRequest> _collectRequests = [];
 	private readonly ConcurrentHashSet<ComponentMatchRequest> _matchRequests = [];
 
+	/// <summary>Serializes wait registration with disposal so no request can be stranded on shutdown.</summary>
+	private readonly Lock _requestsLock = new();
+
+	/// <summary>Indicates that this waiter no longer accepts requests. Protected by <see cref="_requestsLock" />.</summary>
+	private bool _disposed;
+
 	/// <summary>
 	///     Initializes a new instance of the <see cref="ComponentEventWaiter" /> class.
 	/// </summary>
@@ -36,8 +42,22 @@ internal class ComponentEventWaiter : IDisposable
 	/// </summary>
 	public void Dispose()
 	{
-		this._matchRequests.Clear();
-		this._collectRequests.Clear();
+		lock (this._requestsLock)
+		{
+			if (this._disposed)
+				return;
+
+			this._disposed = true;
+
+			foreach (var request in this._matchRequests)
+				request.Tcs.TrySetResult(null);
+			foreach (var request in this._collectRequests)
+				request.Tcs.TrySetResult(null);
+
+			this._matchRequests.Clear();
+			this._collectRequests.Clear();
+		}
+
 		this._client.InternalComponentInteractionCreated.Unregister(this.Handle);
 	}
 
@@ -48,7 +68,14 @@ internal class ComponentEventWaiter : IDisposable
 	/// <returns>The returned args, or null if it timed out.</returns>
 	public async Task<ComponentInteractionCreateEventArgs?> WaitForMatchAsync(ComponentMatchRequest request)
 	{
-		this._matchRequests.Add(request);
+		using var requestLifetime = request;
+		lock (this._requestsLock)
+		{
+			if (this._disposed)
+				return null;
+
+			this._matchRequests.Add(request);
+		}
 
 		try
 		{
@@ -74,7 +101,15 @@ internal class ComponentEventWaiter : IDisposable
 	/// <returns>The result from request's predicate over the period of time leading up to the token's cancellation.</returns>
 	public async Task<IReadOnlyList<ComponentInteractionCreateEventArgs>> CollectMatchesAsync(ComponentCollectRequest request)
 	{
-		this._collectRequests.Add(request);
+		using var requestLifetime = request;
+		lock (this._requestsLock)
+		{
+			if (this._disposed)
+				return [];
+
+			this._collectRequests.Add(request);
+		}
+
 		try
 		{
 			await request.Tcs.Task.ConfigureAwait(false);
@@ -100,13 +135,21 @@ internal class ComponentEventWaiter : IDisposable
 	private async Task Handle(DiscordClient client, ComponentInteractionCreateEventArgs args)
 	{
 		foreach (var mreq in this._matchRequests)
-			if (mreq.Message == args.Message && mreq.IsMatch(args))
+			if (!mreq.Tcs.Task.IsCompleted && mreq.Message == args.Message && mreq.IsMatch(args))
 				mreq.Tcs.TrySetResult(args);
 
-		foreach (var creq in this._collectRequests.Where(creq => creq.Message == args.Message && creq.IsMatch(args)))
+		foreach (var creq in this._collectRequests)
 		{
+			if (creq.Tcs.Task.IsCompleted || creq.Message != args.Message || !creq.IsMatch(args))
+				continue;
+
+			// The caller's predicate can outlive cancellation or dispose the waiter itself.
+			if (creq.Tcs.Task.IsCompleted)
+				continue;
+
 			await args.Interaction.CreateResponseAsync(InteractionResponseType.DeferredMessageUpdate).ConfigureAwait(false);
-			creq.Collected.Add(args);
+			if (!creq.Tcs.Task.IsCompleted)
+				creq.Collected.Add(args);
 		}
 	}
 }

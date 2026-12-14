@@ -10,7 +10,7 @@ namespace DisCatSharp.Interactivity.EventHandling;
 /// <summary>
 ///     Represents a match that is being waited for.
 /// </summary>
-internal class ComponentMatchRequest
+internal class ComponentMatchRequest : IDisposable
 {
 	protected readonly CancellationToken Cancellation;
 	protected readonly Func<ComponentInteractionCreateEventArgs, bool> Predicate;
@@ -29,7 +29,11 @@ internal class ComponentMatchRequest
 		this._cancellationRegistration = this.Cancellation.Register(() => this.Tcs.TrySetResult(null));
 	}
 
+	/// <summary>Completes the wait when its caller cancels.</summary>
 	private readonly CancellationTokenRegistration _cancellationRegistration;
+
+	/// <summary>Unregisters the caller cancellation callback when the wait ends.</summary>
+	public void Dispose() => this._cancellationRegistration.Dispose();
 
 	/// <summary>
 	///     The id to wait on. This should be uniquely formatted to avoid collisions.

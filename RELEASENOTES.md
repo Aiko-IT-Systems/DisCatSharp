@@ -124,6 +124,7 @@ DisCatSharp.CommandsNext Release Notes
 
 DisCatSharp.Interactivity Release Notes
 
+    - Fixed component and modal waits retaining cancellation callbacks or hanging when their client is disposed.
     - Scheduled wait, collection, and pagination continuations asynchronously when events arrive or cancellation fires.
     - Fixed `ComponentCollectRequest.Collected` never being initialized, which caused `NullReferenceException` on any component collect operation.
     - Replaced non-thread-safe `Dictionary` in `ComponentPaginator` with `ConcurrentDictionary` to prevent race condition corruption during concurrent pagination.

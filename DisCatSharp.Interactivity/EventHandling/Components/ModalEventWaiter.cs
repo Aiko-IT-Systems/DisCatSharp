@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 
 using ConcurrentCollections;
@@ -17,6 +18,12 @@ internal class ModalEventWaiter : IDisposable
 	private readonly DiscordClient _client;
 	private readonly ConcurrentHashSet<ModalMatchRequest> _modalMatchRequests = [];
 
+	/// <summary>Serializes wait registration with disposal so no request can be stranded on shutdown.</summary>
+	private readonly Lock _requestsLock = new();
+
+	/// <summary>Indicates that this waiter no longer accepts requests. Protected by <see cref="_requestsLock" />.</summary>
+	private bool _disposed;
+
 	/// <summary>
 	///     Initializes a new instance of the <see cref="ComponentEventWaiter" /> class.
 	/// </summary>
@@ -32,7 +39,18 @@ internal class ModalEventWaiter : IDisposable
 	/// </summary>
 	public void Dispose()
 	{
-		this._modalMatchRequests.Clear();
+		lock (this._requestsLock)
+		{
+			if (this._disposed)
+				return;
+
+			this._disposed = true;
+			foreach (var request in this._modalMatchRequests)
+				request.Tcs.TrySetResult(null);
+
+			this._modalMatchRequests.Clear();
+		}
+
 		this._client.InternalComponentInteractionCreated.Unregister(this.Handle);
 	}
 
@@ -43,7 +61,14 @@ internal class ModalEventWaiter : IDisposable
 	/// <returns>The returned args, or null if it timed out.</returns>
 	public async Task<ComponentInteractionCreateEventArgs?> WaitForModalMatchAsync(ModalMatchRequest request)
 	{
-		this._modalMatchRequests.Add(request);
+		using var requestLifetime = request;
+		lock (this._requestsLock)
+		{
+			if (this._disposed)
+				return null;
+
+			this._modalMatchRequests.Add(request);
+		}
 
 		try
 		{
@@ -69,7 +94,7 @@ internal class ModalEventWaiter : IDisposable
 	private Task Handle(DiscordClient client, ComponentInteractionCreateEventArgs args)
 	{
 		foreach (var mreq in this._modalMatchRequests)
-			if (mreq.CustomId == args.Interaction.Data.CustomId && mreq.IsMatch(args))
+			if (!mreq.Tcs.Task.IsCompleted && mreq.CustomId == args.Interaction.Data.CustomId && mreq.IsMatch(args))
 				mreq.Tcs.TrySetResult(args);
 
 		return Task.CompletedTask;
