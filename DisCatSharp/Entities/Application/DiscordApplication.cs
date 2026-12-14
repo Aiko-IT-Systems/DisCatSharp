@@ -533,18 +533,24 @@ public sealed class DiscordApplication : DiscordMessageApplication, IEquatable<D
 	public bool SelfServeNameChangeEnabled { get; internal set; }
 
 	/// <summary>
-	///     Gets the developer self labels for the application.
-	///     A null value means the application response did not include this field.
+	///     Gets the developer-selected age-restriction label IDs as strings, or <see langword="null" /> when Discord does not provide the list.
 	/// </summary>
+	/// <remarks>
+	///     The Developer Portal currently offers <c>1</c> (Sexually Explicit Content), <c>2</c> (Gambling),
+	///     <c>3</c> (Gore), <c>4</c> (Dangerous or Regulated Goods), and <c>5</c> (Other Adult Content).
+	///     An empty list means no developer labels were reported, not that the app is unrestricted.
+	///     Use <see cref="AgeRestriction" /> for the effective status, and allow for new label IDs.
+	///     See Discord's <see href="https://github.com/discord/discord-api-docs/pull/8777">age-restricted labels announcement</see>.
+	/// </remarks>
 	public IReadOnlyList<string>? DeveloperSelfLabels { get; internal set; }
 
 	/// <summary>
-	///     Gets the age restriction state for the application.
+	///     Gets the effective age restriction and its reported sources, or <see langword="null" /> when Discord does not provide them.
 	/// </summary>
 	public DiscordApplicationAgeRestriction? AgeRestriction { get; internal set; }
 
 	/// <summary>
-	///     Gets whether the developer self labels can be edited, when Discord reports that state.
+	///     Gets whether Discord allows the developer to edit the self labels, or <see langword="null" /> when Discord does not report that capability.
 	/// </summary>
 	public bool? CanEditDeveloperSelfLabels { get; internal set; }
 
