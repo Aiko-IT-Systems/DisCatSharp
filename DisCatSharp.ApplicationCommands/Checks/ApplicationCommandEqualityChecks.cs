@@ -73,13 +73,13 @@ internal static class ApplicationCommandEqualityChecks
 			targetCopy.HandlerType = null;
 		}
 
-		client.Logger.Log(ApplicationCommandsExtension.ApplicationCommandsLogLevel,
+		client.Logger.Log(((client as DiscordClient)?.GetExtension<ApplicationCommandsExtension>()?.ApplicationCommandsLogLevel ?? LogLevel.Trace),
 			"[AC Change Check] Command {name}\n\n[{jsonOne},{jsontwo}]\n\n", ac1.Name,
 			JsonConvert.SerializeObject(sourceApplicationCommand),
 			JsonConvert.SerializeObject(targetCopy));
 
 		return ac1.Type == targetApplicationCommand.Type && sourceApplicationCommand.SoftEqual(targetCopy,
-			ac1.Type, client, ApplicationCommandsExtension.Configuration?.EnableLocalization ?? false, isGuild);
+			ac1.Type, client, client.GetExtension<ApplicationCommandsExtension>()?.Configuration.EnableLocalization ?? false, isGuild);
 	}
 
 	/// <summary>
@@ -230,9 +230,9 @@ internal static class ApplicationCommandEqualityChecks
 
 		var (equal, reason) = DeepEqualOptions(source.Options, target.Options, localizationEnabled);
 		if (reason is not null)
-			client.Logger.Log(ApplicationCommandsExtension.ApplicationCommandsLogLevel, "Inequality found in options of {name} - {reason}", name, reason);
+			client.Logger.Log(((client as DiscordClient)?.GetExtension<ApplicationCommandsExtension>()?.ApplicationCommandsLogLevel ?? LogLevel.Trace), "Inequality found in options of {name} - {reason}", name, reason);
 		if (!rootCheck)
-			client.Logger.Log(ApplicationCommandsExtension.ApplicationCommandsLogLevel, "Inequality found in root of {name}", name);
+			client.Logger.Log(((client as DiscordClient)?.GetExtension<ApplicationCommandsExtension>()?.ApplicationCommandsLogLevel ?? LogLevel.Trace), "Inequality found in root of {name}", name);
 
 		return rootCheck && equal;
 	}

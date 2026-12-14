@@ -76,6 +76,7 @@ internal class CommandWorker
 	/// <param name="methods">List of method infos.</param>
 	/// <param name="guildId">The optional guild id.</param>
 	/// <param name="translator">The optional command translations.</param>
+	/// <param name="services">The registering extension's service provider.</param>
 	/// <returns>Too much.</returns>
 	internal static async Task<
 		(
@@ -84,7 +85,7 @@ internal class CommandWorker
 		List<CommandMethod> commandMethods,
 		bool withLocalization
 		)
-	> ParseBasicSlashCommandsAsync(Type type, IEnumerable<MethodInfo> methods, ulong? guildId = null, List<CommandTranslator>? translator = null)
+	> ParseBasicSlashCommandsAsync(Type type, IEnumerable<MethodInfo> methods, ulong? guildId = null, List<CommandTranslator>? translator = null, IServiceProvider? services = null)
 	{
 		List<DiscordApplicationCommand> commands = [];
 		List<KeyValuePair<Type, Type>> commandTypeSources = [];
@@ -99,7 +100,7 @@ internal class CommandWorker
 				if (parameters is null || parameters.Length is 0 || !ReferenceEquals(parameters.FirstOrDefault()?.ParameterType, typeof(InteractionContext)))
 					throw new ArgumentException($"The first argument of the command '{commandAttribute.Name}' has to be an InteractionContext!");
 
-				var options = await ApplicationCommandsExtension.ParseParametersAsync(parameters.Skip(1), commandAttribute.Name, guildId).ConfigureAwait(false);
+				var options = await ApplicationCommandsExtension.ParseParametersAsync(parameters.Skip(1), commandAttribute.Name, guildId, services).ConfigureAwait(false);
 
 				commandMethods.Add(new()
 				{
@@ -172,6 +173,7 @@ internal class NestedCommandWorker
 	/// <param name="types">List of type infos.</param>
 	/// <param name="guildId">The optional guild id.</param>
 	/// <param name="translator">The optional group translations.</param>
+	/// <param name="services">The registering extension's service provider.</param>
 	/// <returns>Too much.</returns>
 	internal static async Task<
 		(
@@ -182,7 +184,7 @@ internal class NestedCommandWorker
 		List<SubGroupCommand> subGroupCommands,
 		bool withLocalization
 		)
-	> ParseSlashGroupsAsync(Type type, List<TypeInfo> types, ulong? guildId = null, List<GroupTranslator>? translator = null)
+	> ParseSlashGroupsAsync(Type type, List<TypeInfo> types, ulong? guildId = null, List<GroupTranslator>? translator = null, IServiceProvider? services = null)
 	{
 		List<DiscordApplicationCommand> commands = [];
 		List<KeyValuePair<Type, Type>> commandTypeSources = [];
@@ -224,7 +226,7 @@ internal class NestedCommandWorker
 				if (parameters is null || parameters.Length is 0 || !ReferenceEquals(parameters.First().ParameterType, typeof(InteractionContext)))
 					throw new ArgumentException($"The first argument of the command '{commandAttribute.Name}' has to be an InteractionContext!");
 
-				var options = await ApplicationCommandsExtension.ParseParametersAsync(parameters.Skip(1), commandAttribute.Name, guildId).ConfigureAwait(false);
+				var options = await ApplicationCommandsExtension.ParseParametersAsync(parameters.Skip(1), commandAttribute.Name, guildId, services).ConfigureAwait(false);
 
 				DiscordApplicationCommandLocalization? subNameLocalizations = null;
 				DiscordApplicationCommandLocalization? subDescriptionLocalizations = null;
@@ -309,7 +311,7 @@ internal class NestedCommandWorker
 					if (parameters is null || parameters.Length is 0 || !ReferenceEquals(parameters.First().ParameterType, typeof(InteractionContext)))
 						throw new ArgumentException($"The first argument of the command '{subgroupAttribute.Name}' has to be an InteractionContext!");
 
-					suboptions = [.. suboptions, .. await ApplicationCommandsExtension.ParseParametersAsync(parameters.Skip(1), subgroupAttribute.Name, guildId).ConfigureAwait(false)];
+					suboptions = [.. suboptions, .. await ApplicationCommandsExtension.ParseParametersAsync(parameters.Skip(1), subgroupAttribute.Name, guildId, services).ConfigureAwait(false)];
 
 					DiscordApplicationCommandLocalization? subSubNameLocalizations = null;
 					DiscordApplicationCommandLocalization? subSubDescriptionLocalizations = null;
@@ -359,7 +361,7 @@ internal class NestedCommandWorker
 
 				//Accounts for lifespans for the sub group
 				if (subclass.GetCustomAttribute<ApplicationCommandModuleLifespanAttribute>() is not null && subclass.GetCustomAttribute<ApplicationCommandModuleLifespanAttribute>().Lifespan is ApplicationCommandModuleLifespan.Singleton)
-					singletonModules.Add(ApplicationCommandsExtension.CreateInstance(subclass, ApplicationCommandsExtension.Configuration?.ServiceProvider));
+					singletonModules.Add(ApplicationCommandsExtension.CreateInstance(subclass, services));
 			}
 
 			if (command.SubCommands.Count is not 0) subGroupCommands.Add(command);
@@ -367,7 +369,7 @@ internal class NestedCommandWorker
 
 			//Accounts for lifespans
 			if (subclassInfo.GetCustomAttribute<ApplicationCommandModuleLifespanAttribute>() is not null && subclassInfo.GetCustomAttribute<ApplicationCommandModuleLifespanAttribute>().Lifespan is ApplicationCommandModuleLifespan.Singleton)
-				singletonModules.Add(ApplicationCommandsExtension.CreateInstance(subclassInfo, ApplicationCommandsExtension.Configuration?.ServiceProvider));
+				singletonModules.Add(ApplicationCommandsExtension.CreateInstance(subclassInfo, services));
 		}
 
 		return (commands, commandTypeSources, singletonModules, groupCommands, subGroupCommands, translator is not null);

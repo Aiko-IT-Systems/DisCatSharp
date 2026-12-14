@@ -41,7 +41,7 @@ internal class RegistrationWorker
 
 		if (globalCommandsCreateList!.NotEmptyAndNotNull() && unchangedCommands!.NotEmptyAndNotNull() && changedCommands!.NotEmptyAndNotNull())
 		{
-			client.Logger.Log(ApplicationCommandsExtension.ApplicationCommandsLogLevel, "[AC GLOBAL] Creating, re-using and overwriting application commands");
+			client.Logger.Log(((client as DiscordClient)?.GetExtension<ApplicationCommandsExtension>()?.ApplicationCommandsLogLevel ?? LogLevel.Trace), "[AC GLOBAL] Creating, re-using and overwriting application commands");
 
 			foreach (var cmd in globalCommandsCreateList)
 			{
@@ -74,7 +74,7 @@ internal class RegistrationWorker
 		}
 		else if (globalCommandsCreateList!.NotEmptyAndNotNull() && (unchangedCommands!.NotEmptyAndNotNull() || changedCommands!.NotEmptyAndNotNull()))
 		{
-			client.Logger.Log(ApplicationCommandsExtension.ApplicationCommandsLogLevel, "[AC GLOBAL] Creating, re-using and overwriting application commands");
+			client.Logger.Log(((client as DiscordClient)?.GetExtension<ApplicationCommandsExtension>()?.ApplicationCommandsLogLevel ?? LogLevel.Trace), "[AC GLOBAL] Creating, re-using and overwriting application commands");
 
 			foreach (var cmd in globalCommandsCreateList)
 			{
@@ -109,7 +109,7 @@ internal class RegistrationWorker
 		}
 		else if (globalCommandsCreateList!.EmptyOrNull() && unchangedCommands!.NotEmptyAndNotNull() && changedCommands!.NotEmptyAndNotNull())
 		{
-			client.Logger.Log(ApplicationCommandsExtension.ApplicationCommandsLogLevel, "[AC GLOBAL] Editing & re-using application commands");
+			client.Logger.Log(((client as DiscordClient)?.GetExtension<ApplicationCommandsExtension>()?.ApplicationCommandsLogLevel ?? LogLevel.Trace), "[AC GLOBAL] Editing & re-using application commands");
 
 			foreach (var (key, command) in changedCommands)
 			{
@@ -136,7 +136,7 @@ internal class RegistrationWorker
 		}
 		else if (globalCommandsCreateList!.EmptyOrNull() && changedCommands!.NotEmptyAndNotNull() && unchangedCommands!.EmptyOrNull())
 		{
-			client.Logger.Log(ApplicationCommandsExtension.ApplicationCommandsLogLevel, "[AC GLOBAL] Overwriting all application commands");
+			client.Logger.Log(((client as DiscordClient)?.GetExtension<ApplicationCommandsExtension>()?.ApplicationCommandsLogLevel ?? LogLevel.Trace), "[AC GLOBAL] Overwriting all application commands");
 
 			List<DiscordApplicationCommand> overwriteList = [];
 			foreach (var (key, cmd) in changedCommands)
@@ -150,14 +150,14 @@ internal class RegistrationWorker
 		}
 		else if (globalCommandsCreateList!.NotEmptyAndNotNull() && changedCommands!.EmptyOrNull() && unchangedCommands!.EmptyOrNull())
 		{
-			client.Logger.Log(ApplicationCommandsExtension.ApplicationCommandsLogLevel, "[AC GLOBAL] Creating all application commands");
+			client.Logger.Log(((client as DiscordClient)?.GetExtension<ApplicationCommandsExtension>()?.ApplicationCommandsLogLevel ?? LogLevel.Trace), "[AC GLOBAL] Creating all application commands");
 
 			var cmds = await client.BulkOverwriteGlobalApplicationCommandsAsync(globalCommandsCreateList, cancellationToken).ConfigureAwait(false);
 			resultCommands.AddRange(cmds);
 		}
 		else if (globalCommandsCreateList!.EmptyOrNull() && changedCommands!.EmptyOrNull() && unchangedCommands!.NotEmptyAndNotNull())
 		{
-			client.Logger.Log(ApplicationCommandsExtension.ApplicationCommandsLogLevel, "[AC GLOBAL] Re-using all application commands");
+			client.Logger.Log(((client as DiscordClient)?.GetExtension<ApplicationCommandsExtension>()?.ApplicationCommandsLogLevel ?? LogLevel.Trace), "[AC GLOBAL] Re-using all application commands");
 
 			resultCommands.AddRange(unchangedCommands);
 		}
@@ -165,7 +165,7 @@ internal class RegistrationWorker
 		if (!globalCommandsDeleteList.NotEmptyAndNotNull())
 			return resultCommands.NotEmpty() ? resultCommands : null;
 
-		client.Logger.Log(ApplicationCommandsExtension.ApplicationCommandsLogLevel, "[AC GLOBAL] Deleting missing application commands");
+		client.Logger.Log(((client as DiscordClient)?.GetExtension<ApplicationCommandsExtension>()?.ApplicationCommandsLogLevel ?? LogLevel.Trace), "[AC GLOBAL] Deleting missing application commands");
 
 		foreach (var cmdId in globalCommandsDeleteList)
 			try
@@ -198,7 +198,7 @@ internal class RegistrationWorker
 
 		if (guildCommandsCreateList!.NotEmptyAndNotNull() && unchangedCommands!.NotEmptyAndNotNull() && changedCommands!.NotEmptyAndNotNull())
 		{
-			client.Logger.Log(ApplicationCommandsExtension.ApplicationCommandsLogLevel, "[AC GUILD] Creating, re-using and overwriting application commands. Guild ID: {guild}", guildId);
+			client.Logger.Log(((client as DiscordClient)?.GetExtension<ApplicationCommandsExtension>()?.ApplicationCommandsLogLevel ?? LogLevel.Trace), "[AC GUILD] Creating, re-using and overwriting application commands. Guild ID: {guild}", guildId);
 
 			foreach (var cmd in guildCommandsCreateList)
 			{
@@ -230,7 +230,7 @@ internal class RegistrationWorker
 		}
 		else if (guildCommandsCreateList!.NotEmptyAndNotNull() && (unchangedCommands!.NotEmptyAndNotNull() || changedCommands!.NotEmptyAndNotNull()))
 		{
-			client.Logger.Log(ApplicationCommandsExtension.ApplicationCommandsLogLevel, "[AC GUILD] Creating, re-using and overwriting application commands. Guild ID: {guild}", guildId);
+			client.Logger.Log(((client as DiscordClient)?.GetExtension<ApplicationCommandsExtension>()?.ApplicationCommandsLogLevel ?? LogLevel.Trace), "[AC GUILD] Creating, re-using and overwriting application commands. Guild ID: {guild}", guildId);
 
 			foreach (var cmd in guildCommandsCreateList)
 			{
@@ -264,7 +264,7 @@ internal class RegistrationWorker
 		}
 		else if (guildCommandsCreateList!.EmptyOrNull() && unchangedCommands!.NotEmptyAndNotNull() && changedCommands!.NotEmptyAndNotNull())
 		{
-			client.Logger.Log(ApplicationCommandsExtension.ApplicationCommandsLogLevel, "[AC GUILD] Editing & re-using application commands. Guild ID: {guild}", guildId);
+			client.Logger.Log(((client as DiscordClient)?.GetExtension<ApplicationCommandsExtension>()?.ApplicationCommandsLogLevel ?? LogLevel.Trace), "[AC GUILD] Editing & re-using application commands. Guild ID: {guild}", guildId);
 
 			foreach (var (key, command) in changedCommands)
 			{
@@ -291,7 +291,7 @@ internal class RegistrationWorker
 		}
 		else if (guildCommandsCreateList!.EmptyOrNull() && changedCommands!.NotEmptyAndNotNull() && unchangedCommands!.EmptyOrNull())
 		{
-			client.Logger.Log(ApplicationCommandsExtension.ApplicationCommandsLogLevel, "[AC GUILD] Overwriting all application commands. Guild ID: {guild}", guildId);
+			client.Logger.Log(((client as DiscordClient)?.GetExtension<ApplicationCommandsExtension>()?.ApplicationCommandsLogLevel ?? LogLevel.Trace), "[AC GUILD] Overwriting all application commands. Guild ID: {guild}", guildId);
 
 			List<DiscordApplicationCommand> overwriteList = [];
 			foreach (var (key, cmd) in changedCommands)
@@ -305,14 +305,14 @@ internal class RegistrationWorker
 		}
 		else if (guildCommandsCreateList!.NotEmptyAndNotNull() && changedCommands!.EmptyOrNull() && unchangedCommands!.EmptyOrNull())
 		{
-			client.Logger.Log(ApplicationCommandsExtension.ApplicationCommandsLogLevel, "[AC GUILD] Creating all application commands. Guild ID: {guild}", guildId);
+			client.Logger.Log(((client as DiscordClient)?.GetExtension<ApplicationCommandsExtension>()?.ApplicationCommandsLogLevel ?? LogLevel.Trace), "[AC GUILD] Creating all application commands. Guild ID: {guild}", guildId);
 
 			var cmds = await client.BulkOverwriteGuildApplicationCommandsAsync(guildId, guildCommandsCreateList, cancellationToken).ConfigureAwait(false);
 			resultCommands.AddRange(cmds);
 		}
 		else if (guildCommandsCreateList!.EmptyOrNull() && changedCommands!.EmptyOrNull() && unchangedCommands!.NotEmptyAndNotNull())
 		{
-			client.Logger.Log(ApplicationCommandsExtension.ApplicationCommandsLogLevel, "[AC GUILD] Re-using all application commands Guild ID: {guild}", guildId);
+			client.Logger.Log(((client as DiscordClient)?.GetExtension<ApplicationCommandsExtension>()?.ApplicationCommandsLogLevel ?? LogLevel.Trace), "[AC GUILD] Re-using all application commands Guild ID: {guild}", guildId);
 
 			resultCommands.AddRange(unchangedCommands);
 		}
@@ -322,7 +322,7 @@ internal class RegistrationWorker
 
 		foreach (var cmdId in guildCommandsDeleteList)
 		{
-			client.Logger.Log(ApplicationCommandsExtension.ApplicationCommandsLogLevel, "[AC GUILD] Deleting missing application commands. Guild ID: {guild}", guildId);
+			client.Logger.Log(((client as DiscordClient)?.GetExtension<ApplicationCommandsExtension>()?.ApplicationCommandsLogLevel ?? LogLevel.Trace), "[AC GUILD] Deleting missing application commands. Guild ID: {guild}", guildId);
 			try
 			{
 				await client.DeleteGuildApplicationCommandAsync(guildId, cmdId, cancellationToken).ConfigureAwait(false);
@@ -414,7 +414,7 @@ internal class RegistrationWorker
 			if (discord.FirstOrDefault(d => d.Name == cmd.Name && d.Type == cmd.Type) is { } command)
 				if (command.IsEqualTo(cmd, client, true))
 				{
-					if (ApplicationCommandsExtension.DebugEnabled)
+					if (client.GetExtension<ApplicationCommandsExtension>()?.DebugEnabled is true)
 						client.Logger.LogDebug("[AC] Command {cmdName} unchanged", cmd.Name);
 					cmd.Id = command.Id;
 					cmd.ApplicationId = command.ApplicationId;
@@ -423,7 +423,7 @@ internal class RegistrationWorker
 				}
 				else
 				{
-					if (ApplicationCommandsExtension.DebugEnabled)
+					if (client.GetExtension<ApplicationCommandsExtension>()?.DebugEnabled is true)
 						client.Logger.LogDebug("[AC] Command {cmdName} changed", cmd.Name);
 					updateCommands.Add(command.Id, cmd);
 				}
@@ -470,7 +470,7 @@ internal class RegistrationWorker
 			if (discord.FirstOrDefault(d => d.Name == cmd.Name && d.Type == cmd.Type) is { } command)
 				if (command.IsEqualTo(cmd, client, false))
 				{
-					if (ApplicationCommandsExtension.DebugEnabled)
+					if (client.GetExtension<ApplicationCommandsExtension>()?.DebugEnabled is true)
 						client.Logger.LogDebug("[AC] Command {cmdName} unchanged", cmd.Name);
 					cmd.Id = command.Id;
 					cmd.ApplicationId = command.ApplicationId;
@@ -479,7 +479,7 @@ internal class RegistrationWorker
 				}
 				else
 				{
-					if (ApplicationCommandsExtension.DebugEnabled)
+					if (client.GetExtension<ApplicationCommandsExtension>()?.DebugEnabled is true)
 						client.Logger.LogDebug("[AC] Command {cmdName} changed", cmd.Name);
 					changedCommands.Add(command.Id, cmd);
 				}

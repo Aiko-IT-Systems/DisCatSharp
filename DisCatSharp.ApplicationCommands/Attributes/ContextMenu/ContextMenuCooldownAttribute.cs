@@ -83,7 +83,7 @@ public sealed class ContextMenuCooldownAttribute(int maxUses, double resetAfter,
 
 		if (this.ResponderType is null)
 		{
-			if (ApplicationCommandsExtension.Configuration.AutoDefer)
+			if (ctx.ApplicationCommandsExtension.Configuration.AutoDefer)
 				await ctx.EditResponseAsync(new DiscordWebhookBuilder().WithContent($"Error: Ratelimit hit\nTry again {bucket.ResetsAt.Timestamp()}"));
 			else
 				await ctx.CreateResponseAsync(InteractionResponseType.ChannelMessageWithSource, new DiscordInteractionResponseBuilder().WithContent($"Error: Ratelimit hit\nTry again {bucket.ResetsAt.Timestamp()}").AsEphemeral());

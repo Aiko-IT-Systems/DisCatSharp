@@ -68,7 +68,7 @@ public sealed class RegisteredDiscordApplicationCommand : DiscordApplicationComm
 		}
 		catch (Exception)
 		{
-			ApplicationCommandsExtension.Logger.LogError("Failed to generate reflection properties for '{cmd}'", parent.Name);
+			parent.Discord?.Logger.LogError("Failed to generate reflection properties for '{cmd}'", parent.Name);
 		}
 	}
 

@@ -40,7 +40,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 	/// <summary>
 	///     Configuration for Discord.
 	/// </summary>
-	internal static ApplicationCommandsConfiguration Configuration { get; set; }
+	internal ApplicationCommandsConfiguration Configuration { get; }
 
 	/// <summary>
 	///     Lock object for synchronizing access to shared static collections.
@@ -132,12 +132,8 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 	/// <param name="configuration">The configuration.</param>
 	internal ApplicationCommandsExtension(ApplicationCommandsConfiguration? configuration = null)
 	{
-		configuration ??= new();
-		Configuration = configuration;
-		DebugEnabled = configuration?.DebugStartup ?? false;
-		CheckAllGuilds = configuration?.CheckAllGuilds ?? false;
-		AutoDeferEnabled = configuration?.AutoDefer ?? false;
-		IsCalledByUnitTest = configuration?.UnitTestMode ?? false;
+
+		this.Configuration = configuration is null ? new() : new(configuration);
 
 		this._slashError = new("SLASHCOMMAND_ERRORED", TimeSpan.Zero, null!);
 		this._slashExecuted = new("SLASHCOMMAND_EXECUTED", TimeSpan.Zero, null!);
@@ -248,23 +244,23 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 	/// <summary>
 	///     Gets whether debug is enabled.
 	/// </summary>
-	internal static bool DebugEnabled { get; set; }
+	internal bool DebugEnabled => this.Configuration.DebugStartup;
 
 	/// <summary>
 	///     Gets the debug level for the logs.
 	/// </summary>
-	internal static LogLevel ApplicationCommandsLogLevel
+	internal LogLevel ApplicationCommandsLogLevel
 		=> DebugEnabled ? LogLevel.Debug : LogLevel.Trace;
 
 	/// <summary>
 	///     Gets the logger.
 	/// </summary>
-	internal static ILogger Logger { get; set; }
+	internal ILogger Logger => this.Client.Logger;
 
 	/// <summary>
 	///     Gets whether check through all guilds is enabled.
 	/// </summary>
-	internal static bool CheckAllGuilds { get; set; }
+	internal bool CheckAllGuilds => this.Configuration.CheckAllGuilds;
 
 	/// <summary>
 	///     Gets whether the registration check should be manually overridden.
@@ -274,7 +270,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 	/// <summary>
 	///     Gets whether interactions should be automatically deffered.
 	/// </summary>
-	internal static bool AutoDeferEnabled { get; set; }
+	internal bool AutoDeferEnabled => this.Configuration.AutoDefer;
 
 	/// <summary>
 	///     Whether this module finished the startup.
@@ -290,12 +286,12 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 	///     Gets the service provider this module was configured with.
 	/// </summary>
 	public IServiceProvider Services
-		=> Configuration.ServiceProvider;
+		=> this.Configuration.ServiceProvider;
 
 	/// <summary>
 	///     Whether this module is called by an unit test.
 	/// </summary>
-	internal static bool IsCalledByUnitTest { get; set; } = false;
+	internal bool IsCalledByUnitTest => this.Configuration.UnitTestMode;
 
 	/// <summary>
 	///     Gets the shard count.
@@ -346,7 +342,6 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 
 		this.Client = client;
 		ShardCount = client.ShardCount;
-		Logger = client.Logger;
 
 		this.Client.InternalReadyEv.Register(this.OnGatewayReadyAsync);
 		this.Client.InternalInteractionCreated.Register(this.CatchInteractionsOnStartup);
@@ -551,7 +546,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 		var types = assembly.GetTypes().Where(xt =>
 		{
 			var xti = xt.GetTypeInfo();
-			return xti.IsModuleCandidateType() && !xti.IsNested;
+			return xti.IsModuleCandidateType(this.DebugEnabled ? this.Logger : null) && !xti.IsNested;
 		});
 		foreach (var xt in types)
 			this.RegisterGuildCommands(xt, guildId);
@@ -567,7 +562,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 		var types = assembly.GetTypes().Where(xt =>
 		{
 			var xti = xt.GetTypeInfo();
-			return xti.IsModuleCandidateType() && !xti.IsNested;
+			return xti.IsModuleCandidateType(this.DebugEnabled ? this.Logger : null) && !xti.IsNested;
 		});
 		foreach (var xt in types)
 			this.RegisterGlobalCommands(xt);
@@ -713,7 +708,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 
 			this.Client.Logger.Log(ApplicationCommandsLogLevel, "Shard {shard} has {guilds} guilds", this.Client.ShardId, this.Client.ReadyGuildIds.Count);
 			List<ulong> failedGuilds = [];
-			var globalCommands = IsCalledByUnitTest ? null : (await this.Client.GetGlobalApplicationCommandsAsync(Configuration?.EnableLocalization ?? false, cancellationToken).ConfigureAwait(false))?.ToList() ?? null;
+			var globalCommands = IsCalledByUnitTest ? null : (await this.Client.GetGlobalApplicationCommandsAsync(this.Configuration?.EnableLocalization ?? false, cancellationToken).ConfigureAwait(false))?.ToList() ?? null;
 
 			this._globalDiscordCommands = globalCommands is not null ? globalCommands : [];
 
@@ -738,7 +733,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 					var unauthorized = false;
 					try
 					{
-						commands = (await this.Client.GetGuildApplicationCommandsAsync(guild, Configuration?.EnableLocalization ?? false, cancellationToken).ConfigureAwait(false)).ToList() ?? null;
+						commands = (await this.Client.GetGuildApplicationCommandsAsync(guild, this.Configuration?.EnableLocalization ?? false, cancellationToken).ConfigureAwait(false)).ToList() ?? null;
 					}
 					catch (UnauthorizedException)
 					{
@@ -760,12 +755,12 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 
 			//Default should be to add the help and slash commands can be added without setting any configuration
 			//so this should still add the default help
-			if (Configuration is null || (Configuration is not null && Configuration.EnableDefaultHelp))
+			if (this.Configuration.EnableDefaultHelp)
 			{
 				this._updateList.Add(new(null, new(typeof(DefaultHelpModule))));
 				commandsPending = [.. this._updateList.Select(x => x.Key).Distinct()];
 			}
-			else if (Configuration is not null && Configuration.EnableDefaultUserAppsHelp)
+			else if (this.Configuration.EnableDefaultUserAppsHelp)
 			{
 				this._updateList.Add(new(null, new(typeof(DefaultUserAppsHelpModule))));
 				commandsPending = [.. this._updateList.Select(x => x.Key).Distinct()];
@@ -809,7 +804,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 						// Strip localizations from entry point when localization is disabled
 						// Discord always returns built-in localizations for "launch", but we
 						// shouldn't send them back if the bot doesn't use localizations
-						if (Configuration?.EnableLocalization is not true)
+						if (this.Configuration?.EnableLocalization is not true)
 						{
 							entryPointCommand.RawNameLocalizations = null;
 							entryPointCommand.RawDescriptionLocalizations = null;
@@ -842,7 +837,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 			StartupFinished = FinishedShardCount == ShardCount;
 
 			this.Client.Logger.Log(LogLevel.Information, "Application command setup finished for shard {ShardId}, enabling receiving", this.Client.ShardId);
-			await this._applicationCommandsModuleStartupFinished.InvokeAsync(this, new(Configuration.ServiceProvider)
+			await this._applicationCommandsModuleStartupFinished.InvokeAsync(this, new(this.Configuration.ServiceProvider)
 			{
 				RegisteredGlobalCommands = GlobalCommandsInternal,
 				RegisteredGuildCommands = GuildCommandsInternal,
@@ -921,14 +916,14 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 					if (!string.IsNullOrEmpty(ctx.GroupTranslations))
 						groupTranslations = JsonConvert.DeserializeObject<List<GroupTranslator>>(ctx.GroupTranslations)!;
 
-					var slashGroupsTuple = await NestedCommandWorker.ParseSlashGroupsAsync(type, classes, guildId, groupTranslations).ConfigureAwait(false);
+					var slashGroupsTuple = await NestedCommandWorker.ParseSlashGroupsAsync(type, classes, guildId, groupTranslations, services: this.Services).ConfigureAwait(false);
 
 					if (slashGroupsTuple.applicationCommands is not null && slashGroupsTuple.applicationCommands.Count is not 0)
 					{
 						if (IsCalledByUnitTest)
 							unitTestCommands.AddRange(slashGroupsTuple.applicationCommands);
 						updateList.AddRange(slashGroupsTuple.applicationCommands);
-						if (Configuration.GenerateTranslationFilesOnly)
+						if (this.Configuration.GenerateTranslationFilesOnly)
 						{
 							var cgwsgs = new List<CommandGroupWithSubGroups>();
 							foreach (var cmd in slashGroupsTuple.applicationCommands)
@@ -989,14 +984,14 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 					//Slash commands
 					var methods = module.DeclaredMethods.Where(x => x.GetCustomAttribute<SlashCommandAttribute>() is not null);
 
-					var slashCommands = await CommandWorker.ParseBasicSlashCommandsAsync(type, methods, guildId, commandTranslations).ConfigureAwait(false);
+					var slashCommands = await CommandWorker.ParseBasicSlashCommandsAsync(type, methods, guildId, commandTranslations, services: this.Services).ConfigureAwait(false);
 
 					if (slashCommands.applicationCommands is not null && slashCommands.applicationCommands.Count is not 0)
 					{
 						if (IsCalledByUnitTest)
 							unitTestCommands.AddRange(slashCommands.applicationCommands);
 						updateList.AddRange(slashCommands.applicationCommands);
-						if (Configuration.GenerateTranslationFilesOnly)
+						if (this.Configuration.GenerateTranslationFilesOnly)
 						{
 							var cs = new List<Command>();
 							foreach (var cmd in slashCommands.applicationCommands.Where(cmd => cmd.Type is ApplicationCommandType.ChatInput && (cmd.Options is null || !cmd.Options.Any(x => x.Type is ApplicationCommandOptionType.SubCommand or ApplicationCommandOptionType.SubCommandGroup))))
@@ -1032,7 +1027,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 						if (IsCalledByUnitTest)
 							unitTestCommands.AddRange(contextCommands.applicationCommands);
 						updateList.AddRange(contextCommands.applicationCommands);
-						if (Configuration.GenerateTranslationFilesOnly)
+						if (this.Configuration.GenerateTranslationFilesOnly)
 						{
 							var cs = new List<Command>();
 							foreach (var cmd in contextCommands.applicationCommands)
@@ -1051,7 +1046,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 
 					//Accounts for lifespans
 					if (module.GetCustomAttribute<ApplicationCommandModuleLifespanAttribute>() is not null && module.GetCustomAttribute<ApplicationCommandModuleLifespanAttribute>().Lifespan is ApplicationCommandModuleLifespan.Singleton)
-						s_singletonModules.Add(CreateInstance(module, Configuration.ServiceProvider));
+						s_singletonModules.Add(CreateInstance(module, this.Configuration.ServiceProvider));
 				}
 			}
 			catch (NullReferenceException ex)
@@ -1079,7 +1074,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 		if (!s_errored && !IsCalledByUnitTest)
 		{
 			updateList = [.. updateList.DistinctBy(x => x.Name)];
-			if (Configuration.GenerateTranslationFilesOnly)
+			if (this.Configuration.GenerateTranslationFilesOnly)
 				await this.CheckRegistrationStartup(translation, groupTranslation, guildId);
 			else
 				try
@@ -1202,14 +1197,14 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 					{ }
 
 					if (guildId.HasValue)
-						await this._guildApplicationCommandsRegistered.InvokeAsync(this, new(Configuration.ServiceProvider)
+						await this._guildApplicationCommandsRegistered.InvokeAsync(this, new(this.Configuration.ServiceProvider)
 						{
 							Handled = true,
 							GuildId = guildId.Value,
 							RegisteredCommands = GuildCommandsInternal.FirstOrDefault(c => c.Key == guildId.Value).Value ?? []
 						}).ConfigureAwait(false);
 					else if (this.Client.ShardId is 0)
-						await this._globalApplicationCommandsRegistered.InvokeAsync(this, new(Configuration.ServiceProvider)
+						await this._globalApplicationCommandsRegistered.InvokeAsync(this, new(this.Configuration.ServiceProvider)
 						{
 							Handled = true,
 							RegisteredCommands = GlobalCommandsInternal
@@ -1254,14 +1249,14 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 			{ }
 
 			if (guildId.HasValue)
-				await this._guildApplicationCommandsRegistered.InvokeAsync(this, new(Configuration.ServiceProvider)
+				await this._guildApplicationCommandsRegistered.InvokeAsync(this, new(this.Configuration.ServiceProvider)
 				{
 					Handled = true,
 					GuildId = guildId.Value,
 					RegisteredCommands = GuildCommandsInternal.FirstOrDefault(c => c.Key == guildId.Value).Value ?? []
 				}).ConfigureAwait(false);
 			else
-				await this._globalApplicationCommandsRegistered.InvokeAsync(this, new(Configuration.ServiceProvider)
+				await this._globalApplicationCommandsRegistered.InvokeAsync(this, new(this.Configuration.ServiceProvider)
 				{
 					Handled = true,
 					RegisteredCommands = GlobalCommandsInternal
@@ -1277,7 +1272,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 	/// <param name="guildId">The optional guild id.</param>
 	private async Task CheckRegistrationStartup(List<CommandTranslator>? translation = null, List<GroupTranslator>? groupTranslation = null, ulong? guildId = null)
 	{
-		if (Configuration.GenerateTranslationFilesOnly)
+		if (this.Configuration.GenerateTranslationFilesOnly)
 		{
 			try
 			{
@@ -1336,12 +1331,12 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 		if (StartupFinished)
 			if (!FinishFired)
 			{
-				await this._applicationCommandsModuleReady.InvokeAsync(sender, new(Configuration.ServiceProvider)
+				await this._applicationCommandsModuleReady.InvokeAsync(sender, new(this.Configuration.ServiceProvider)
 				{
 					GuildsWithoutScope = s_missingScopeGuildIdsGlobal
 				}).ConfigureAwait(false);
 				FinishFired = true;
-				if (Configuration.GenerateTranslationFilesOnly)
+				if (this.Configuration.GenerateTranslationFilesOnly)
 					Environment.Exit(0);
 			}
 
@@ -1390,7 +1385,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 						CommandName = e.Interaction.Data.Name,
 						InteractionId = e.Interaction.Id,
 						Token = e.Interaction.Token,
-						Services = Configuration.ServiceProvider,
+						Services = this.Configuration.ServiceProvider,
 						ResolvedUserMentions = e.Interaction.Data.Resolved?.Users?.Values.ToList() ?? [],
 						ResolvedRoleMentions = e.Interaction.Data.Resolved?.Roles?.Values.ToList() ?? [],
 						ResolvedChannelMentions = e.Interaction.Data.Resolved?.Channels?.Values.ToList() ?? [],
@@ -1526,7 +1521,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 								{
 									Interaction = e.Interaction,
 									Client = client,
-									Services = Configuration.ServiceProvider,
+									Services = this.Configuration.ServiceProvider,
 									ApplicationCommandsExtension = this,
 									GuildId = e.Interaction.GuildId,
 									ChannelId = e.Interaction.ChannelId,
@@ -1562,7 +1557,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 								{
 									Client = client,
 									Interaction = e.Interaction,
-									Services = Configuration.ServiceProvider,
+									Services = this.Configuration.ServiceProvider,
 									ApplicationCommandsExtension = this,
 									GuildId = e.Interaction.GuildId,
 									ChannelId = e.Interaction.ChannelId,
@@ -1599,7 +1594,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 								{
 									Client = client,
 									Interaction = e.Interaction,
-									Services = Configuration.ServiceProvider,
+									Services = this.Configuration.ServiceProvider,
 									ApplicationCommandsExtension = this,
 									GuildId = e.Interaction.GuildId,
 									ChannelId = e.Interaction.ChannelId,
@@ -1690,7 +1685,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 				Interaction = e.Interaction,
 				Channel = e.Interaction.Channel,
 				Client = client,
-				Services = Configuration.ServiceProvider,
+				Services = this.Configuration.ServiceProvider,
 				CommandName = e.Interaction.Data.Name,
 				ApplicationCommandsExtension = this,
 				Guild = e.Interaction.Guild,
@@ -1778,14 +1773,14 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 
 			// Create service scope for scoped modules and store in context for disposal
 			IServiceProvider serviceProvider;
-			if (moduleLifespan == ApplicationCommandModuleLifespan.Scoped && Configuration?.ServiceProvider != null)
+			if (moduleLifespan == ApplicationCommandModuleLifespan.Scoped && this.Configuration?.ServiceProvider != null)
 			{
-				context.ServiceScope = Configuration.ServiceProvider.CreateScope();
+				context.ServiceScope = this.Configuration.ServiceProvider.CreateScope();
 				serviceProvider = context.ServiceScope.ServiceProvider;
 			}
 			else
 			{
-				serviceProvider = Configuration?.ServiceProvider;
+				serviceProvider = this.Configuration?.ServiceProvider;
 			}
 
 			var classInstance = moduleLifespan switch
@@ -1795,7 +1790,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 					method.IsStatic ? ActivatorUtilities.CreateInstance(serviceProvider, method.DeclaringType) : CreateInstance(method.DeclaringType, serviceProvider),
 				ApplicationCommandModuleLifespan.Transient =>
 					//Accounts for static methods and adds DI
-					method.IsStatic ? ActivatorUtilities.CreateInstance(Configuration?.ServiceProvider, method.DeclaringType) : CreateInstance(method.DeclaringType, Configuration?.ServiceProvider),
+					method.IsStatic ? ActivatorUtilities.CreateInstance(this.Configuration?.ServiceProvider, method.DeclaringType) : CreateInstance(method.DeclaringType, this.Configuration?.ServiceProvider),
 				//If singleton, gets it from the singleton list
 				ApplicationCommandModuleLifespan.Singleton => s_singletonModules.First(x => ReferenceEquals(x.GetType(), method.DeclaringType)),
 				_ => throw new($"An unknown {nameof(ApplicationCommandModuleLifespanAttribute)} scope was specified on command {context.CommandName}")
@@ -2155,7 +2150,8 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 	/// <param name="guildId">The optional guild id.</param>
 	/// <param name="optionType">The application command option type the choices are being generated for.</param>
 	/// <param name="numericTargetType">The numeric target type to preserve for integer and number choices.</param>
-	private static async Task<List<DiscordApplicationCommandOptionChoice>> GetChoiceAttributesFromProvider(List<ChoiceProviderAttribute> customAttributes, ulong? guildId = null, ApplicationCommandOptionType optionType = ApplicationCommandOptionType.String, Type? numericTargetType = null)
+	/// <param name="services">The registering extension's service provider.</param>
+	private static async Task<List<DiscordApplicationCommandOptionChoice>> GetChoiceAttributesFromProvider(List<ChoiceProviderAttribute> customAttributes, ulong? guildId = null, ApplicationCommandOptionType optionType = ApplicationCommandOptionType.String, Type? numericTargetType = null, IServiceProvider? services = null)
 	{
 		var choices = new List<DiscordApplicationCommandOptionChoice>();
 		foreach (var choiceProviderAttribute in customAttributes)
@@ -2170,7 +2166,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 					?.SetValue(instance, guildId);
 
 				choiceProviderAttribute.ProviderType.GetProperty(nameof(ChoiceProvider.Services))
-					?.SetValue(instance, Configuration.ServiceProvider);
+					?.SetValue(instance, services ?? EmptyServiceProvider.Instance);
 			}
 
 			//Gets the choices from the method
@@ -2280,7 +2276,8 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 	/// <param name="parameters">The parameters.</param>
 	/// <param name="commandName">The command name.</param>
 	/// <param name="guildId">The optional guild id.</param>
-	internal static async Task<List<DiscordApplicationCommandOption>> ParseParametersAsync(IEnumerable<ParameterInfo> parameters, string commandName, ulong? guildId)
+	/// <param name="services">The registering extension's service provider.</param>
+	internal static async Task<List<DiscordApplicationCommandOption>> ParseParametersAsync(IEnumerable<ParameterInfo> parameters, string commandName, ulong? guildId, IServiceProvider? services = null)
 	{
 		var options = new List<DiscordApplicationCommandOption>();
 		foreach (var parameter in parameters)
@@ -2344,7 +2341,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 			//From choice provider
 			var choiceProviders = parameter.GetCustomAttributes<ChoiceProviderAttribute>().ToList();
 			if (choiceProviders.Count is not 0)
-				choices = await GetChoiceAttributesFromProvider(choiceProviders, guildId, parameterType, numericTargetType).ConfigureAwait(false);
+				choices = await GetChoiceAttributesFromProvider(choiceProviders, guildId, parameterType, numericTargetType, services).ConfigureAwait(false);
 
 			options.Add(new(optionAttribute.Name, optionAttribute.Description, parameterType, !parameter.IsOptional, choices, null, channelTypes, optionAttribute.Autocomplete, minimumValue, maximumValue, minimumLength: minimumLength, maximumLength: maximumLength, fileTypes: fileTypes));
 		}
@@ -2371,7 +2368,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 		GuildDiscordCommands = null;
 		s_errored = false;
 
-		/*if (Configuration != null && Configuration.EnableDefaultHelp)
+		/*if (Configuration != null && this.Configuration.EnableDefaultHelp)
 		{
 			this._updateList.RemoveAll(x => x.Value.Type == typeof(DefaultHelpModule));
 		}*/
@@ -2604,7 +2601,7 @@ internal sealed class DefaultHelpModule : ApplicationCommandsModule
 
 		if (applicationCommands.Count < 1)
 		{
-			if (ApplicationCommandsExtension.Configuration.AutoDefer)
+			if (ctx.ApplicationCommandsExtension.Configuration.AutoDefer)
 				await ctx.EditResponseAsync(new DiscordWebhookBuilder()
 					.WithContent("There are no slash commands")).ConfigureAwait(false);
 			else
@@ -2637,7 +2634,7 @@ internal sealed class DefaultHelpModule : ApplicationCommandsModule
 				discordEmbed.AddField(new("Arguments", sb.ToString().Trim()));
 			}
 
-			if (ApplicationCommandsExtension.Configuration.AutoDefer)
+			if (ctx.ApplicationCommandsExtension.Configuration.AutoDefer)
 				await ctx.EditResponseAsync(new DiscordWebhookBuilder()
 					.AddEmbed(discordEmbed)).ConfigureAwait(false);
 			else
@@ -2666,7 +2663,7 @@ internal sealed class DefaultHelpModule : ApplicationCommandsModule
 				discordEmbed.AddField(new("Arguments", sb.ToString().Trim()));
 			}
 
-			if (ApplicationCommandsExtension.Configuration.AutoDefer)
+			if (ctx.ApplicationCommandsExtension.Configuration.AutoDefer)
 				await ctx.EditResponseAsync(new DiscordWebhookBuilder().AddEmbed(discordEmbed)).ConfigureAwait(false);
 			else
 				await ctx.CreateResponseAsync(InteractionResponseType.ChannelMessageWithSource,
@@ -2677,7 +2674,7 @@ internal sealed class DefaultHelpModule : ApplicationCommandsModule
 			var command = applicationCommands.FirstOrDefault(cm => cm.Name.Equals(commandName, StringComparison.OrdinalIgnoreCase));
 			if (command is null)
 			{
-				if (ApplicationCommandsExtension.Configuration.AutoDefer)
+				if (ctx.ApplicationCommandsExtension.Configuration.AutoDefer)
 					await ctx.EditResponseAsync(new DiscordWebhookBuilder()
 						.WithContent($"No command called {commandName} in guild {ctx.Guild.Name}")).ConfigureAwait(false);
 				else
@@ -2703,7 +2700,7 @@ internal sealed class DefaultHelpModule : ApplicationCommandsModule
 				discordEmbed.AddField(new("Arguments", sb.ToString().Trim()));
 			}
 
-			if (ApplicationCommandsExtension.Configuration.AutoDefer)
+			if (ctx.ApplicationCommandsExtension.Configuration.AutoDefer)
 				await ctx.EditResponseAsync(new DiscordWebhookBuilder().AddEmbed(discordEmbed)).ConfigureAwait(false);
 			else
 				await ctx.CreateResponseAsync(InteractionResponseType.ChannelMessageWithSource,
@@ -2868,7 +2865,7 @@ internal sealed class DefaultUserAppsHelpModule : ApplicationCommandsModule
 
 		if (applicationCommands.Count < 1)
 		{
-			if (ApplicationCommandsExtension.Configuration.AutoDefer)
+			if (ctx.ApplicationCommandsExtension.Configuration.AutoDefer)
 				await ctx.EditResponseAsync(new DiscordWebhookBuilder()
 					.WithContent("There are no slash commands")).ConfigureAwait(false);
 			else
@@ -2901,7 +2898,7 @@ internal sealed class DefaultUserAppsHelpModule : ApplicationCommandsModule
 				discordEmbed.AddField(new("Arguments", sb.ToString().Trim()));
 			}
 
-			if (ApplicationCommandsExtension.Configuration.AutoDefer)
+			if (ctx.ApplicationCommandsExtension.Configuration.AutoDefer)
 				await ctx.EditResponseAsync(new DiscordWebhookBuilder()
 					.AddEmbed(discordEmbed)).ConfigureAwait(false);
 			else
@@ -2930,7 +2927,7 @@ internal sealed class DefaultUserAppsHelpModule : ApplicationCommandsModule
 				discordEmbed.AddField(new("Arguments", sb.ToString().Trim()));
 			}
 
-			if (ApplicationCommandsExtension.Configuration.AutoDefer)
+			if (ctx.ApplicationCommandsExtension.Configuration.AutoDefer)
 				await ctx.EditResponseAsync(new DiscordWebhookBuilder().AddEmbed(discordEmbed)).ConfigureAwait(false);
 			else
 				await ctx.CreateResponseAsync(InteractionResponseType.ChannelMessageWithSource,
@@ -2941,7 +2938,7 @@ internal sealed class DefaultUserAppsHelpModule : ApplicationCommandsModule
 			var command = applicationCommands.FirstOrDefault(cm => cm.Name.Equals(commandName, StringComparison.OrdinalIgnoreCase));
 			if (command is null)
 			{
-				if (ApplicationCommandsExtension.Configuration.AutoDefer)
+				if (ctx.ApplicationCommandsExtension.Configuration.AutoDefer)
 					await ctx.EditResponseAsync(new DiscordWebhookBuilder()
 						.WithContent($"No command called {commandName} in guild {ctx.Guild.Name}")).ConfigureAwait(false);
 				else
@@ -2967,7 +2964,7 @@ internal sealed class DefaultUserAppsHelpModule : ApplicationCommandsModule
 				discordEmbed.AddField(new("Arguments", sb.ToString().Trim()));
 			}
 
-			if (ApplicationCommandsExtension.Configuration.AutoDefer)
+			if (ctx.ApplicationCommandsExtension.Configuration.AutoDefer)
 				await ctx.EditResponseAsync(new DiscordWebhookBuilder().AddEmbed(discordEmbed)).ConfigureAwait(false);
 			else
 				await ctx.CreateResponseAsync(InteractionResponseType.ChannelMessageWithSource,

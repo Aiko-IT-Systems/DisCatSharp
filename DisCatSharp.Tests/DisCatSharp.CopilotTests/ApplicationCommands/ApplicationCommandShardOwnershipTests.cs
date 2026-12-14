@@ -46,6 +46,34 @@ public sealed class ApplicationCommandShardOwnershipTests
 		Assert.Contains(publisherTransport.GlobalMethods, method => method is "POST" or "PATCH" or "PUT");
 	}
 
+	/// <summary>Verifies that attaching another client does not replace the first client's settings.</summary>
+	[Fact]
+	public void SettingsBelongToTheirOwnExtension()
+	{
+		using var firstClient = CreateClient(0);
+		using var secondClient = CreateClient(7);
+		var firstServices = new MarkerServices();
+		var secondServices = new MarkerServices();
+		var firstConfig = new ApplicationCommandsConfiguration { AutoDefer = true, EnableLocalization = true, ServiceProvider = firstServices };
+		var first = firstClient.UseApplicationCommands(firstConfig);
+		var second = secondClient.UseApplicationCommands(new() { ServiceProvider = secondServices });
+		firstConfig.AutoDefer = false;
+
+		Assert.True(first.Configuration.AutoDefer);
+		Assert.True(first.Configuration.EnableLocalization);
+		Assert.False(second.Configuration.AutoDefer);
+		Assert.Same(firstServices, first.Services);
+		Assert.Same(secondServices, second.Services);
+	}
+
+	/// <summary>A service provider with no registrations, used as an identity marker.</summary>
+	private sealed class MarkerServices : IServiceProvider
+	{
+		/// <summary>Returns no registered service.</summary>
+		/// <param name="serviceType">The requested service type.</param>
+		public object? GetService(Type serviceType) => null;
+	}
+
 	/// <summary>Creates a client belonging to a fixed eight-shard layout.</summary>
 	/// <param name="id">The global shard ID.</param>
 	private static DiscordClient CreateClient(int id)
