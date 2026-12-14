@@ -101,6 +101,9 @@ items:
   - uid: DisCatSharp.Common.Utilities.AsyncEvent
     name: AsyncEvent
     type: Class
+  - uid: DisCatSharp.Common.Utilities.AsyncEvent`2
+    name: AsyncEvent<TSender, TArgs>
+    type: Class
   - uid: DisCatSharp.Common.Utilities.AsyncEventArgs
     name: AsyncEventArgs
     type: Class
@@ -118,9 +121,6 @@ items:
     type: Class
   - uid: DisCatSharp.Common.Utilities.AsyncEventTimeoutException`2
     name: AsyncEventTimeoutException<TSender, TArgs>
-    type: Class
-  - uid: DisCatSharp.Common.Utilities.AsyncEvent`2
-    name: AsyncEvent<TSender, TArgs>
     type: Class
   - uid: DisCatSharp.Common.Utilities.AsyncExecutor
     name: AsyncExecutor

@@ -917,8 +917,14 @@ items:
   - uid: DisCatSharp.Entities.GuildFeaturesEnum
     name: GuildFeaturesEnum
     type: Enum
+  - uid: DisCatSharp.Entities.IActionRowComponent
+    name: IActionRowComponent
+    type: Interface
   - uid: DisCatSharp.Entities.ICollapsibleItemComponent
     name: ICollapsibleItemComponent
+    type: Interface
+  - uid: DisCatSharp.Entities.IContainerComponent
+    name: IContainerComponent
     type: Interface
   - uid: DisCatSharp.Entities.ILabelComponent
     name: ILabelComponent
@@ -926,12 +932,18 @@ items:
   - uid: DisCatSharp.Entities.IMention
     name: IMention
     type: Interface
-  - uid: DisCatSharp.Entities.IOptional
-    name: IOptional
+  - uid: DisCatSharp.Entities.IMessageComponent
+    name: IMessageComponent
+    type: Interface
+  - uid: DisCatSharp.Entities.IModalComponent
+    name: IModalComponent
     type: Interface
   - uid: DisCatSharp.Entities.IncidentsData
     name: IncidentsData
     type: Class
+  - uid: DisCatSharp.Entities.IOptional
+    name: IOptional
+    type: Interface
   - uid: DisCatSharp.Entities.Mentions
     name: Mentions
     type: Class
@@ -1343,12 +1355,12 @@ items:
   - uid: DisCatSharp.Enums.PermissionMethods
     name: PermissionMethods
     type: Class
-  - uid: DisCatSharp.Enums.PermissionStringAttribute
-    name: PermissionStringAttribute
-    type: Class
   - uid: DisCatSharp.Enums.Permissions
     name: Permissions
     type: Enum
+  - uid: DisCatSharp.Enums.PermissionStringAttribute
+    name: PermissionStringAttribute
+    type: Class
   - uid: DisCatSharp.Enums.PlayStyle
     name: PlayStyle
     type: Enum
@@ -1441,6 +1453,9 @@ items:
     type: Enum
   - uid: DisCatSharp.Enums.ThreadMemberFlags
     name: ThreadMemberFlags
+    type: Enum
+  - uid: DisCatSharp.Enums.ThumbnailSize
+    name: ThumbnailSize
     type: Enum
   - uid: DisCatSharp.Enums.TimestampFormat
     name: TimestampFormat
@@ -1594,11 +1609,11 @@ items:
   - uid: DisCatSharp.EventArgs.GuildIntegrationDeleteEventArgs
     name: GuildIntegrationDeleteEventArgs
     type: Class
-  - uid: DisCatSharp.EventArgs.GuildIntegrationUpdateEventArgs
-    name: GuildIntegrationUpdateEventArgs
-    type: Class
   - uid: DisCatSharp.EventArgs.GuildIntegrationsUpdateEventArgs
     name: GuildIntegrationsUpdateEventArgs
+    type: Class
+  - uid: DisCatSharp.EventArgs.GuildIntegrationUpdateEventArgs
+    name: GuildIntegrationUpdateEventArgs
     type: Class
   - uid: DisCatSharp.EventArgs.GuildJoinRequestCreateEventArgs
     name: GuildJoinRequestCreateEventArgs
@@ -1615,6 +1630,9 @@ items:
   - uid: DisCatSharp.EventArgs.GuildMemberRemoveEventArgs
     name: GuildMemberRemoveEventArgs
     type: Class
+  - uid: DisCatSharp.EventArgs.GuildMembersChunkEventArgs
+    name: GuildMembersChunkEventArgs
+    type: Class
   - uid: DisCatSharp.EventArgs.GuildMemberTimeoutAddEventArgs
     name: GuildMemberTimeoutAddEventArgs
     type: Class
@@ -1626,9 +1644,6 @@ items:
     type: Class
   - uid: DisCatSharp.EventArgs.GuildMemberUpdateEventArgs
     name: GuildMemberUpdateEventArgs
-    type: Class
-  - uid: DisCatSharp.EventArgs.GuildMembersChunkEventArgs
-    name: GuildMembersChunkEventArgs
     type: Class
   - uid: DisCatSharp.EventArgs.GuildPowerupEntitlementsCreateEventArgs
     name: GuildPowerupEntitlementsCreateEventArgs
@@ -1675,11 +1690,11 @@ items:
   - uid: DisCatSharp.EventArgs.GuildSoundboardSoundDeleteEventArgs
     name: GuildSoundboardSoundDeleteEventArgs
     type: Class
-  - uid: DisCatSharp.EventArgs.GuildSoundboardSoundUpdateEventArgs
-    name: GuildSoundboardSoundUpdateEventArgs
-    type: Class
   - uid: DisCatSharp.EventArgs.GuildSoundboardSoundsUpdateEventArgs
     name: GuildSoundboardSoundsUpdateEventArgs
+    type: Class
+  - uid: DisCatSharp.EventArgs.GuildSoundboardSoundUpdateEventArgs
+    name: GuildSoundboardSoundUpdateEventArgs
     type: Class
   - uid: DisCatSharp.EventArgs.GuildStickersUpdateEventArgs
     name: GuildStickersUpdateEventArgs
@@ -1789,11 +1804,11 @@ items:
   - uid: DisCatSharp.EventArgs.ThreadListSyncEventArgs
     name: ThreadListSyncEventArgs
     type: Class
-  - uid: DisCatSharp.EventArgs.ThreadMemberUpdateEventArgs
-    name: ThreadMemberUpdateEventArgs
-    type: Class
   - uid: DisCatSharp.EventArgs.ThreadMembersUpdateEventArgs
     name: ThreadMembersUpdateEventArgs
+    type: Class
+  - uid: DisCatSharp.EventArgs.ThreadMemberUpdateEventArgs
+    name: ThreadMemberUpdateEventArgs
     type: Class
   - uid: DisCatSharp.EventArgs.ThreadUpdateEventArgs
     name: ThreadUpdateEventArgs
@@ -1908,12 +1923,12 @@ items:
   - uid: DisCatSharp.Net.GatewayInfo
     name: GatewayInfo
     type: Class
-  - uid: DisCatSharp.Net.IRestDiagnostics
-    name: IRestDiagnostics
-    type: Interface
   - uid: DisCatSharp.Net.IpEndpoint
     name: IpEndpoint
     type: Struct
+  - uid: DisCatSharp.Net.IRestDiagnostics
+    name: IRestDiagnostics
+    type: Interface
   - uid: DisCatSharp.Net.RestRequestMethod
     name: RestRequestMethod
     type: Enum
