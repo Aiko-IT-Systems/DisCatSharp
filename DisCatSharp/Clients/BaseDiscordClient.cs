@@ -450,21 +450,41 @@ public abstract class BaseDiscordClient : IDisposable, IAsyncDisposable
 	/// <param name="application">The application whose review state was fetched.</param>
 	private void LogPrivilegedIntentsReviewStatus(DiscordApplication application)
 	{
-		var review = application.PrivilegedIntentsReview;
-		if (review?.HasSubmitted is null)
+		var limitedIntents = GetLimitedPrivilegedIntentsForReview(application);
+		if (limitedIntents.Count is 0)
 			return;
 
-		var enabledPrivilegedIntentFlags = GetEnabledPrivilegedGatewayIntents(application.Flags);
-		var enabledPrivilegedIntents = enabledPrivilegedIntentFlags.Count > 0
-			? string.Join(", ", enabledPrivilegedIntentFlags)
-			: "not identified by application flags";
+		var review = application.PrivilegedIntentsReview!;
+		var intentNames = string.Join(", ", limitedIntents);
 		if (review.HasSubmitted is false)
 		{
-			this.Logger.LogWarning(LoggerEvents.Startup, "Privileged intents review has not been submitted for application {ApplicationId}. Enabled privileged intents: {EnabledPrivilegedIntents}. The limited intents threshold was exceeded at {ThresholdExceededAt}; submit the review before its deadline at {ReviewDeadline} to avoid possible revocation of limited intent access", application.Id, enabledPrivilegedIntents, review.LimitedIntentsThresholdExceededAt, review.LimitedIntentsRevocationDeadline);
+			this.Logger.LogWarning(LoggerEvents.Startup, "Discord reports limited privileged intents for application {ApplicationId}: {LimitedPrivilegedIntents}. Discord reports a revocation deadline of {ReviewDeadline} and no submission for this review. Check the current review status in the Developer Portal", application.Id, intentNames, review.LimitedIntentsRevocationDeadline);
 			return;
 		}
 
-		this.Logger.LogInformation(LoggerEvents.Startup, "Privileged intents review is pending for application {ApplicationId}. Enabled privileged intents: {EnabledPrivilegedIntents}. The limited intents threshold was exceeded at {ThresholdExceededAt}; Discord's review deadline is {ReviewDeadline}", application.Id, enabledPrivilegedIntents, review.LimitedIntentsThresholdExceededAt, review.LimitedIntentsRevocationDeadline);
+		this.Logger.LogInformation(LoggerEvents.Startup, "Discord reports a submitted review for application {ApplicationId} with limited privileged intents: {LimitedPrivilegedIntents}. Discord reports a revocation deadline of {ReviewDeadline}", application.Id, intentNames, review.LimitedIntentsRevocationDeadline);
+	}
+
+	/// <summary>
+	///     Gets the intents that have only limited access and are subject to an explicit Discord revocation deadline.
+	///     A submission flag alone does not establish an actionable review, and full access takes precedence per intent.
+	/// </summary>
+	/// <param name="application">The application whose flags and review metadata were fetched at startup.</param>
+	/// <returns>The limited intents to include in a review diagnostic, if any.</returns>
+	internal static IReadOnlyList<DiscordIntents> GetLimitedPrivilegedIntentsForReview(DiscordApplication application)
+	{
+		if (application.PrivilegedIntentsReview is not { HasSubmitted: not null, LimitedIntentsRevocationDeadline: not null })
+			return [];
+
+		var flags = application.Flags;
+		List<DiscordIntents> intents = [];
+		if (!flags.HasFlag(ApplicationFlags.GatewayGuildMembers) && flags.HasFlag(ApplicationFlags.GatewayGuildMembersLimited))
+			intents.Add(DiscordIntents.GuildMembers);
+		if (!flags.HasFlag(ApplicationFlags.GatewayPresence) && flags.HasFlag(ApplicationFlags.GatewayPresenceLimited))
+			intents.Add(DiscordIntents.GuildPresences);
+		if (!flags.HasFlag(ApplicationFlags.GatewayMessageContent) && flags.HasFlag(ApplicationFlags.GatewayMessageContentLimited))
+			intents.Add(DiscordIntents.MessageContent);
+		return intents;
 	}
 
 	/// <summary>

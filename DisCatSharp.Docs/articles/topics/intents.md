@@ -21,6 +21,12 @@ On the [Discord Application under the Bot Page](https://discord.com/developers/a
 > Due to their nature of sensitive data, Discord requires you to go through a verification process once your bot is in a certain amount of servers.
 > Please read this [blog post](https://support.discord.com/hc/en-us/articles/360040720412) for more information and how to apply.
 
+### Startup review diagnostics
+
+DisCatSharp reports a review deadline only when Discord reports an explicit submission state, a revocation deadline, and limited-only access for at least one privileged intent. Full access takes precedence over the limited flag for the same intent. A submission flag by itself does not mean that approved intents need a new review, and a submitted review does not necessarily mean a decision is pending.
+
+This diagnostic is separate from the gateway rejecting a connection whose configured intents are not allowed.
+
 ## Discord Configuration
 
 Within your `DiscordConfiguration` you will have to specify all the intents you will need. Here is a list of all the

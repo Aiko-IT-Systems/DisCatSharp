@@ -121,6 +121,32 @@ public class ApplicationModelDeserializationTests
 		Assert.Equal(["bot", "applications.commands"], application.EligibleOAuth2Scopes);
 	}
 
+	[Theory]
+	[InlineData(ApplicationFlags.GatewayGuildMembers | ApplicationFlags.GatewayMessageContent, false, false, null)]
+	[InlineData(ApplicationFlags.GatewayGuildMembers | ApplicationFlags.GatewayGuildMembersLimited, false, true, null)]
+	[InlineData(ApplicationFlags.GatewayGuildMembers | ApplicationFlags.GatewayMessageContentLimited, false, true, DiscordIntents.MessageContent)]
+	[InlineData(ApplicationFlags.GatewayPresenceLimited, true, true, DiscordIntents.GuildPresences)]
+	[InlineData(ApplicationFlags.GatewayGuildMembersLimited, null, true, null)]
+	[InlineData(ApplicationFlags.GatewayGuildMembersLimited, false, false, null)]
+	public void LimitedIntentReviewDiagnostics_RequireLimitedOnlyAccessAndDeadline(ApplicationFlags flags, bool? submitted, bool deadline, DiscordIntents? expected)
+	{
+		var application = new DiscordApplication
+		{
+			Flags = flags,
+			PrivilegedIntentsReview = new()
+			{
+				HasSubmitted = submitted,
+				LimitedIntentsRevocationDeadline = deadline ? DateTimeOffset.UnixEpoch : null
+			}
+		};
+
+		var actual = BaseDiscordClient.GetLimitedPrivilegedIntentsForReview(application);
+		if (expected is { } intent)
+			Assert.Equal(intent, Assert.Single(actual));
+		else
+			Assert.Empty(actual);
+	}
+
 	[Fact]
 	public void DiscordApplicationPayload_DeserializesEmbeddedSurfacesAndSelfServeNameChange()
 	{
