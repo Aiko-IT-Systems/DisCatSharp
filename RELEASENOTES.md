@@ -116,6 +116,7 @@ DisCatSharp.ApplicationCommands Release Notes
 
 DisCatSharp.CommandsNext Release Notes
 
+    - Attached the default message handler after command setup and detached it when the owning client is disposed.
     - No notable feature changes.
     - Package alignment was updated as part of the .NET 8 removal and current framework support refresh.
     - Added diagnostics-sink reporting for command execution failures.

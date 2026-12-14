@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
 using System.Threading.Tasks;
 
 using DisCatSharp.CommandsNext.Attributes;
@@ -22,7 +23,7 @@ namespace DisCatSharp.CommandsNext;
 /// <summary>
 ///     This is the class which handles command registration, management, and execution.
 /// </summary>
-public class CommandsNextExtension : BaseExtension
+public class CommandsNextExtension : BaseExtension, IDisposable
 {
 	/// <summary>
 	///     Gets the config.
@@ -43,6 +44,9 @@ public class CommandsNextExtension : BaseExtension
 	///     Gets the user friendly type names.
 	/// </summary>
 	private readonly Dictionary<Type, string> _userFriendlyTypeNames;
+
+	/// <summary>Stops automatic command handling, including callbacks already captured by the event.</summary>
+	private int _disposed;
 
 	/// <summary>
 	///     Initializes a new instance of the <see cref="CommandsNextExtension" /> class.
@@ -168,6 +172,8 @@ public class CommandsNextExtension : BaseExtension
 	/// <exception cref="InvalidOperationException" />
 	protected internal override void Setup(DiscordClient client)
 	{
+		ObjectDisposedException.ThrowIf(Volatile.Read(ref this._disposed) is not 0, this);
+
 		if (this.Client != null)
 			throw new InvalidOperationException("What did I tell you?");
 
@@ -176,10 +182,6 @@ public class CommandsNextExtension : BaseExtension
 		this._executed = new("COMMAND_EXECUTED", TimeSpan.Zero, this.Client.EventErrorHandler);
 		this._error = new("COMMAND_ERRORED", TimeSpan.Zero, this.Client.EventErrorHandler);
 
-		if (this._config.UseDefaultCommandHandler)
-			this.Client.InternalMessageCreated.Register(this.HandleCommandsAsync);
-		else
-			this.Client.Logger.LogWarning(CommandsNextEvents.Misc, "Not attaching default command handler - if this is intentional, you can ignore this message");
 
 		if (this._config.EnableDefaultHelp)
 		{
@@ -197,6 +199,30 @@ public class CommandsNextExtension : BaseExtension
 				foreach (var xc in tcmds)
 					this.AddToCommandDictionary(xc.Build(null));
 		}
+
+		if (this._config.UseDefaultCommandHandler)
+		{
+			this.Client.InternalMessageCreated.Register(this.HandleCommandsAsync);
+			if (Volatile.Read(ref this._disposed) is not 0)
+				this.Client.InternalMessageCreated.Unregister(this.HandleCommandsAsync);
+		}
+		else
+			this.Client.Logger.LogWarning(CommandsNextEvents.Misc, "Not attaching default command handler - if this is intentional, you can ignore this message");
+	}
+
+	/// <summary>Stops automatic prefix dispatch and detaches the default message handler.</summary>
+	public void Dispose()
+	{
+		this.Dispose(true);
+		GC.SuppressFinalize(this);
+	}
+
+	/// <summary>Releases the message handler owned by this extension.</summary>
+	/// <param name="disposing">Whether managed resources should be released.</param>
+	protected virtual void Dispose(bool disposing)
+	{
+		if (disposing && Interlocked.Exchange(ref this._disposed, 1) is 0 && this._config.UseDefaultCommandHandler)
+			this.Client?.InternalMessageCreated.Unregister(this.HandleCommandsAsync);
 	}
 
 	#endregion
@@ -401,7 +427,7 @@ public class CommandsNextExtension : BaseExtension
 	/// <returns>A Task.</returns>
 	private async Task HandleCommandsAsync(DiscordClient sender, MessageCreateEventArgs e)
 	{
-		if (e.Author.IsBot) // bad bot
+		if (Volatile.Read(ref this._disposed) is not 0 || e.Author.IsBot)
 			return;
 
 		if (!this._config.EnableDms && e.Channel.IsPrivate)
@@ -418,7 +444,7 @@ public class CommandsNextExtension : BaseExtension
 		if (mpos == -1 && this._config.PrefixResolver != null)
 			mpos = await this._config.PrefixResolver(e.Message).ConfigureAwait(false);
 
-		if (mpos == -1)
+		if (mpos == -1 || Volatile.Read(ref this._disposed) is not 0)
 			return;
 
 		var pfx = e.Message.Content[..mpos];
