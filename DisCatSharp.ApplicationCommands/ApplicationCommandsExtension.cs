@@ -1097,7 +1097,12 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 									updateList.Any(desired => desired.Name == remote.Name && desired.Type == remote.Type)));
 
 								if (commands.Count < updateList.Count)
-									this.Client.Logger.LogWarning("Shard {ShardId} could not bind all global commands. Publish them on shard zero before starting this shard with new command definitions.", this.Client.ShardId);
+								{
+									var missingCommands = updateList
+										.Where(desired => !commands.Any(bound => bound.Name == desired.Name && bound.Type == desired.Type))
+										.Select(desired => $"{desired.Name} ({desired.Type})");
+									this.Client.Logger.LogError("Shard {ShardId} could not bind these global commands: {MissingCommands}. Publish them on shard zero, then restart this shard.", this.Client.ShardId, string.Join(", ", missingCommands));
+								}
 							}
 							else if (updateList.Count is not 0)
 							{
