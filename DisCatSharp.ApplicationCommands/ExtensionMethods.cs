@@ -149,22 +149,8 @@ public static class ExtensionMethods
 	{
 		var modules = new Dictionary<int, ApplicationCommandsExtension>();
 		await client.InitializeShardsAsync().ConfigureAwait(false);
-		var shards = client.ShardClients.Values.ToArray();
-		var state = shards.Select(shard => shard.GetExtension<ApplicationCommandsExtension>()?.State)
-			.FirstOrDefault(existing => existing is not null) ?? new ApplicationCommandsState(shards.Length);
-		lock (state.Sync)
-			state.LocalShardCount = shards.Count(shard => (shard.GetExtension<ApplicationCommandsExtension>()?.State ?? state) == state);
-		foreach (var shard in shards)
-		{
-			var scomm = shard.GetExtension<ApplicationCommandsExtension>();
-			if (scomm is null)
-			{
-				scomm = new ApplicationCommandsExtension(config, state);
-				shard.AddExtension(scomm);
-			}
-
-			modules[shard.ShardId] = scomm;
-		}
+		foreach (var shard in client.ShardClients.Values)
+			modules[shard.ShardId] = shard.GetExtension<ApplicationCommandsExtension>() ?? shard.UseApplicationCommands(config);
 
 		return modules;
 	}

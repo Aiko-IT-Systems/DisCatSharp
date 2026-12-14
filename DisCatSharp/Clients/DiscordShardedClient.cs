@@ -81,8 +81,20 @@ public sealed partial class DiscordShardedClient : IDisposable, IAsyncDisposable
 		if (!this._shards.IsEmpty)
 			return this._shards.Count;
 
-		this.GatewayInfo = await this.GetGatewayInfoAsync().ConfigureAwait(false);
+		return this.InitializeShards(await this.GetGatewayInfoAsync().ConfigureAwait(false));
+	}
+
+	/// <summary>Prepares the existing dense shard layout from discovery information, without connecting.</summary>
+	/// <param name="gatewayInfo">The discovery response used by this wrapper.</param>
+	/// <returns>The number of local shards.</returns>
+	internal int InitializeShards(GatewayInfo gatewayInfo)
+	{
+		if (!this._shards.IsEmpty)
+			return this._shards.Count;
+
+		this.GatewayInfo = gatewayInfo;
 		var shardCount = this._configuration.Gateway.ShardCount == 1 ? this.GatewayInfo.ShardCount : this._configuration.Gateway.ShardCount;
+		var extensionState = new ConcurrentDictionary<Type, object>();
 		var lf = new ShardedLoggerFactory(this.Logger);
 		for (var i = 0; i < shardCount; i++)
 		{
@@ -92,6 +104,7 @@ public sealed partial class DiscordShardedClient : IDisposable, IAsyncDisposable
 			cfg.Logging.LoggerFactory = lf;
 
 			var client = CreateShardClient(cfg);
+			client.ShardExtensionState = extensionState;
 			if (!this._shards.TryAdd(i, client))
 				throw new InvalidOperationException("Could not initialize shards.");
 		}
@@ -430,7 +443,7 @@ public sealed partial class DiscordShardedClient : IDisposable, IAsyncDisposable
 	///     Gets the gateway info.
 	/// </summary>
 	/// <param name="cancellationToken">A token to cancel the request.</param>
-	private async Task<GatewayInfo> GetGatewayInfoAsync(CancellationToken cancellationToken = default)
+	internal async Task<GatewayInfo> GetGatewayInfoAsync(CancellationToken cancellationToken = default)
 	{
 		this.Logger.LogDebug(LoggerEvents.ShardRest, "Obtaining gateway information from GET {Gateway}{Bot}...", Endpoints.GATEWAY, Endpoints.BOT);
 

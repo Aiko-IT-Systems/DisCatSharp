@@ -73,6 +73,12 @@ public abstract class BaseHostedService : BackgroundService
 	/// <param name="client">Client to add extension method(s) to</param>
 	/// <returns>Task</returns>
 	protected Task InitializeExtensions(DiscordClient client)
+		=> this.InitializeExtensions(client, false);
+
+	/// <summary>Attaches configured extensions without duplicating extensions attached explicitly before start.</summary>
+	/// <param name="client">The shard receiving extensions.</param>
+	/// <param name="failOnError">Stops startup when any required extension cannot be attached.</param>
+	private protected Task InitializeExtensions(DiscordClient client, bool failOnError)
 	{
 		var typeMap = this.Configuration.FindImplementedExtensions(this.BotSection);
 
@@ -81,6 +87,9 @@ public abstract class BaseHostedService : BackgroundService
 		foreach (var typePair in typeMap)
 			try
 			{
+				if (client.GetExtension(typePair.Value.ImplementationType) is not null)
+					continue;
+
 				/*
                         If section is null --> utilize the default constructor
                         This means the extension was explicitly added in the 'Using' array,
@@ -118,6 +127,8 @@ public abstract class BaseHostedService : BackgroundService
 
 				if (instance == null)
 				{
+					if (failOnError)
+						throw new InvalidOperationException($"Unable to instantiate '{typePair.Value.ImplementationType.Name}'.");
 					this.Logger.LogError($"Unable to instantiate '{typePair.Value.ImplementationType.Name}'");
 					continue;
 				}
@@ -129,6 +140,8 @@ public abstract class BaseHostedService : BackgroundService
 			{
 				client.DiagnosticsSink.CaptureException("DisCatSharp.Hosting", ex);
 				this.Logger.LogError($"Unable to register '{typePair.Value.ImplementationType.Name}': \n\t{ex.Message}");
+				if (failOnError)
+					throw;
 				this.OnInitializationError(ex);
 			}
 
@@ -161,15 +174,27 @@ public abstract class BaseHostedService : BackgroundService
 	/// <returns>Task</returns>
 	protected virtual Task PostConnectAsync() => Task.CompletedTask;
 
+	/// <summary>Connects and sets up extensions in the order required by this hosted client.</summary>
+	/// <param name="stoppingToken">The lifetime token from the .NET host.</param>
+	private protected virtual async Task StartClientAsync(CancellationToken stoppingToken)
+	{
+		await this.ConnectAsync().ConfigureAwait(false);
+		await this.ConfigureExtensionsAsync().ConfigureAwait(false);
+	}
+
+	/// <inheritdoc />
 	protected override async Task ExecuteAsync(CancellationToken stoppingToken)
 	{
 		try
 		{
 			await this.ConfigureAsync();
 			await this.PreConnectAsync();
-			await this.ConnectAsync();
-			await this.ConfigureExtensionsAsync();
+			await this.StartClientAsync(stoppingToken);
 			await this.PostConnectAsync();
+		}
+		catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+		{
+			return;
 		}
 		catch (Exception ex)
 		{

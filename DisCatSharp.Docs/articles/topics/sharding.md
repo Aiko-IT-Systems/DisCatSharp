@@ -31,6 +31,12 @@ await discord.UseCommandsNextAsync(new CommandsNextConfiguration()
 });
 ```
 
+## Application Commands
+
+Automatic registration publishes global application commands only from shard 0. Other shards read the existing global command IDs and bind their local handlers without rewriting Discord's global command list. Guild commands still register on their owning shard.
+
+When starting shards separately after adding global commands, start shard 0 first so the new commands exist before the other shards bind them. If a follower logs missing global command names, publish from shard 0 and restart that follower.
+
 ## Manual Sharding
 
 For most looking to shard, the built-in `DiscordShardedClient` will work well enough.

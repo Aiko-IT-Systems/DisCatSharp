@@ -1,7 +1,9 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 
 using DisCatSharp.Configuration;
+using DisCatSharp.Net;
 using DisCatSharp.Telemetry;
 
 using Microsoft.Extensions.Configuration;
@@ -57,11 +59,43 @@ public abstract class DiscordShardedHostedService : BaseHostedService, IDiscordH
 
 	protected sealed override async Task ConnectAsync() => await this.ShardedClient.StartAsync();
 
-	protected override Task ConfigureExtensionsAsync()
+	/// <summary>Prepares the local layout and attaches Ready handlers before opening any Gateway socket.</summary>
+	/// <param name="stoppingToken">Cancels discovery or stops startup before connecting.</param>
+	private protected override async Task StartClientAsync(CancellationToken stoppingToken)
+	{
+		if (this.ShardedClient.ShardClients.Count is 0)
+			this.ShardedClient.InitializeShards(await this.GetGatewayInfoAsync(stoppingToken).ConfigureAwait(false));
+
+		stoppingToken.ThrowIfCancellationRequested();
+		await this.ConfigureExtensionsAsync().ConfigureAwait(false);
+		stoppingToken.ThrowIfCancellationRequested();
+		await this.ConnectAsync().ConfigureAwait(false);
+	}
+
+	/// <summary>Gets discovery information and the Identify budget from Discord.</summary>
+	/// <param name="cancellationToken">Cancels the discovery request.</param>
+	private protected virtual Task<GatewayInfo> GetGatewayInfoAsync(CancellationToken cancellationToken)
+		=> this.ShardedClient.GetGatewayInfoAsync(cancellationToken);
+
+	/// <summary>Attaches extensions to the already prepared local shards, before connection.</summary>
+	protected override async Task ConfigureExtensionsAsync()
 	{
 		foreach (var client in this.ShardedClient.ShardClients.Values)
-			this.InitializeExtensions(client);
+			await this.InitializeExtensions(client, failOnError: true).ConfigureAwait(false);
+	}
 
-		return Task.CompletedTask;
+	/// <summary>Stops and disposes shards even if preparation or startup did not complete successfully.</summary>
+	/// <param name="stoppingToken">The hosted service lifetime token.</param>
+	protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+	{
+		try
+		{
+			await base.ExecuteAsync(stoppingToken).ConfigureAwait(false);
+		}
+		finally
+		{
+			if (this.ShardedClient is not null)
+				await this.ShardedClient.DisposeAsync().ConfigureAwait(false);
+		}
 	}
 }

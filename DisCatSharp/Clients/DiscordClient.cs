@@ -50,6 +50,9 @@ public sealed partial class DiscordClient : BaseDiscordClient
 	/// </summary>
 	private readonly List<BaseExtension> _extensions = [];
 
+	/// <summary>Extension state shared only by clients created by the same sharded wrapper.</summary>
+	internal ConcurrentDictionary<Type, object>? ShardExtensionState { get; set; }
+
 	/// <summary>
 	///     Gets the status update.
 	/// </summary>
@@ -429,7 +432,11 @@ public sealed partial class DiscordClient : BaseDiscordClient
 	/// <typeparam name="T">The type of extension to retrieve.</typeparam>
 	/// <returns>The requested extension.</returns>
 	public T? GetExtension<T>() where T : BaseExtension
-		=> this._extensions.FirstOrDefault(x => x.GetType() == typeof(T)) as T;
+		=> this.GetExtension(typeof(T)) as T;
+
+	/// <summary>Finds an extension by exact type for configuration-driven attachment.</summary>
+	/// <param name="type">The extension type discovered from configuration.</param>
+	internal BaseExtension? GetExtension(Type type) => this._extensions.FirstOrDefault(x => x.GetType() == type);
 
 	#endregion
 
@@ -2820,7 +2827,7 @@ public sealed partial class DiscordClient : BaseDiscordClient
 		catch
 		{ }
 
-		var extensions = this._extensions;
+		var extensions = this._extensions.ToArray();
 		this._extensions.Clear();
 		foreach (var extension in extensions)
 		{

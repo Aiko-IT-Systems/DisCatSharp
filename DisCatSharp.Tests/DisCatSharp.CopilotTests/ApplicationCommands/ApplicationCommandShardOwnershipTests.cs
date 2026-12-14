@@ -81,34 +81,51 @@ public sealed class ApplicationCommandShardOwnershipTests
 	{
 		await using var first = CreateShardedClient();
 		await using var second = CreateShardedClient();
+		var configured = first.ShardClients[0].UseApplicationCommands();
 		var firstExtensions = await first.UseApplicationCommandsAsync();
+		Assert.Same(configured, firstExtensions[0]);
 		var secondExtensions = await second.UseApplicationCommandsAsync();
 
-		Assert.Same(firstExtensions[3].State, firstExtensions[7].State);
-		Assert.Same(secondExtensions[3].State, secondExtensions[7].State);
-		Assert.NotSame(firstExtensions[3].State, secondExtensions[3].State);
-		Assert.Equal(2, firstExtensions[3].State.LocalShardCount);
-		Assert.True(firstExtensions[3].State.HandledInteractions.TryAdd(73, 0));
-		Assert.False(firstExtensions[7].State.HandledInteractions.TryAdd(73, 0));
-		Assert.True(secondExtensions[7].State.HandledInteractions.TryAdd(73, 0));
+		Assert.Same(firstExtensions[0].State, firstExtensions[1].State);
+		Assert.Same(secondExtensions[0].State, secondExtensions[1].State);
+		Assert.NotSame(firstExtensions[0].State, secondExtensions[0].State);
+		Assert.Equal(2, firstExtensions[0].State.LocalShardCount);
+		Assert.True(firstExtensions[0].State.HandledInteractions.TryAdd(73, 0));
+		Assert.False(firstExtensions[1].State.HandledInteractions.TryAdd(73, 0));
+		Assert.True(secondExtensions[1].State.HandledInteractions.TryAdd(73, 0));
 	}
 
-	/// <summary>Prepares a sparse local layout without opening a socket or calling Discord.</summary>
+	/// <summary>Verifies client disposal detaches command registration before another READY can queue it.</summary>
+	[Fact]
+	public async Task DisposingClientDetachesCommandRegistration()
+	{
+		var client = CreateClient(0);
+		var transport = InstallTransport(client);
+		var extension = Attach(client);
+		await client.DisposeAsync();
+
+		await client.InternalReadyEv.InvokeAsync(client, new(null!));
+		Assert.Same(Task.CompletedTask, extension.QueueGatewayRegistration());
+		Assert.Empty(transport.GlobalMethods);
+	}
+
+	/// <summary>Prepares the existing dense two-shard layout without network discovery.</summary>
 	private static DiscordShardedClient CreateShardedClient()
 	{
 		var client = new DiscordShardedClient(new DiscordConfiguration
 		{
 			Token = "test-token",
-			Gateway = new() { Sharding = new() { TotalShardCount = 8, ShardIds = [3, 7] } }
+			Gateway = new() { ShardCount = 2 }
 		});
 		client.InitializeShards(new GatewayInfo { ShardCount = 8 });
 		return client;
 	}
 
-	/// <summary>Creates a client belonging to a fixed eight-shard layout.</summary>
+	/// <summary>Creates a client with the supplied shard identity.</summary>
 	/// <param name="id">The global shard ID.</param>
-	private static DiscordClient CreateClient(int id)
-		=> new(new DiscordConfiguration { Token = "test-token", Gateway = new() { ShardId = id, ShardCount = 8 } })
+	/// <param name="count">The configured shard count.</param>
+	private static DiscordClient CreateClient(int id, int count = 8)
+		=> new(new DiscordConfiguration { Token = "test-token", Gateway = new() { ShardId = id, ShardCount = count } })
 		{
 			CurrentApplication = new DiscordApplication { Id = 47200 }
 		};

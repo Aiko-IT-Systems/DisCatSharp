@@ -43,7 +43,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 	internal ApplicationCommandsConfiguration Configuration { get; }
 
 	/// <summary>The registration and dispatch state owned by this local client group.</summary>
-	internal ApplicationCommandsState State { get; }
+	internal ApplicationCommandsState State { get; private set; }
 
 	/// <summary>
 	///     Fires the application command module ready event.
@@ -108,12 +108,10 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 	///     Initializes a new instance of the <see cref="ApplicationCommandsExtension" /> class.
 	/// </summary>
 	/// <param name="configuration">The configuration.</param>
-	/// <param name="state">The local sharded client state, or null for a standalone client.</param>
-	internal ApplicationCommandsExtension(ApplicationCommandsConfiguration? configuration = null, ApplicationCommandsState? state = null)
+	internal ApplicationCommandsExtension(ApplicationCommandsConfiguration? configuration = null)
 	{
-
 		this.Configuration = configuration is null ? new() : new(configuration);
-		this.State = state ?? new();
+		this.State = new();
 
 		this._slashError = new("SLASHCOMMAND_ERRORED", TimeSpan.Zero, null!);
 		this._slashExecuted = new("SLASHCOMMAND_EXECUTED", TimeSpan.Zero, null!);
@@ -266,6 +264,9 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 			throw new InvalidOperationException("What did I tell you?");
 
 		this.Client = client;
+		if (client.ShardExtensionState is { } shared)
+			this.State = (ApplicationCommandsState)shared.GetOrAdd(typeof(ApplicationCommandsExtension),
+				_ => new ApplicationCommandsState(client.ShardCount));
 
 		this.Client.InternalReadyEv.Register(this.OnGatewayReadyAsync);
 		this.Client.InternalInteractionCreated.Register(this.CatchInteractionsOnStartup);

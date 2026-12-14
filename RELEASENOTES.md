@@ -1,5 +1,6 @@
 DisCatSharp Release Notes
 
+	- Fixed Discord client disposal skipping registered extensions.
 	- Added AVIF detection and opt-in CDN formats for avatars, banners, guild images, custom emoji, and other supported assets.
 	- Exposed the application's bot user separately from its icon and Rich Presence invite cover, and corrected the CDN host for GIF stickers.
 	- Added experimental Components V2 thumbnail sizing for section accessories. Discord API support is not yet confirmed.
@@ -91,6 +92,8 @@ DisCatSharp.Attributes Release Notes
 
 DisCatSharp.ApplicationCommands Release Notes
 
+    - Scoped application command settings, services, and registration to the owning client or sharded client group. Repeated Gateway READY events share one startup registration pass.
+    - Automatic global command publishing runs only on shard zero. Start shard zero before other shards when publishing new global commands; other shards bind commands to the IDs already on Discord.
     - Fixed entry-point command synchronization mutating its comparison snapshot, which could hide handler or description changes.
     - Added dedicated `SlashCommandChecksFailed` and `ContextMenuChecksFailed` events with new event args for modern checks-failed handling.
     - Updated command error flow to use dedicated checks-failed events instead of the older errored-event-only pattern.
@@ -199,6 +202,7 @@ DisCatSharp.Configuration Release Notes
 
 DisCatSharp.Hosting Release Notes
 
+    - Attached configured extensions before connecting hosted shards so startup events cannot race extension registration.
     - Added diagnostics-sink reporting for hosted-service startup and extension-initialization failures.
     - Hosting package alignment was updated as part of the current framework support refresh.
 
