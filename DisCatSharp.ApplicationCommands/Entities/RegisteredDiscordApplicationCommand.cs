@@ -24,7 +24,8 @@ public sealed class RegisteredDiscordApplicationCommand : DiscordApplicationComm
 	///     Creates a new registered discord application command.
 	/// </summary>
 	/// <param name="parent">The original application command</param>
-	internal RegisteredDiscordApplicationCommand(DiscordApplicationCommand parent)
+	/// <param name="extension">The extension that owns the command catalog.</param>
+	internal RegisteredDiscordApplicationCommand(DiscordApplicationCommand parent, ApplicationCommandsExtension extension)
 	{
 		this.AdditionalProperties = parent.AdditionalProperties;
 		this.ApplicationId = parent.ApplicationId;
@@ -47,21 +48,21 @@ public sealed class RegisteredDiscordApplicationCommand : DiscordApplicationComm
 
 		try
 		{
-			if (ApplicationCommandsExtension.CommandMethods.Any(x => x.CommandId == this.Id))
+			if (extension.State.CommandMethods.Any(x => x.CommandId == this.Id))
 			{
-				this.CommandMethod = ApplicationCommandsExtension.CommandMethods.First(x => x.CommandId == this.Id).Method;
+				this.CommandMethod = extension.State.CommandMethods.First(x => x.CommandId == this.Id).Method;
 				this.ContainingType = this.CommandMethod.DeclaringType;
 				this.CustomAttributes = [.. this.CommandMethod.GetCustomAttributes().Where(x => !x.GetType().Namespace.StartsWith("DisCatSharp", StringComparison.Ordinal))];
 			}
-			else if (ApplicationCommandsExtension.ContextMenuCommands.Any(x => x.CommandId == this.Id))
+			else if (extension.State.ContextMenuCommands.Any(x => x.CommandId == this.Id))
 			{
-				this.CommandMethod = ApplicationCommandsExtension.ContextMenuCommands.First(x => x.CommandId == this.Id).Method;
+				this.CommandMethod = extension.State.ContextMenuCommands.First(x => x.CommandId == this.Id).Method;
 				this.ContainingType = this.CommandMethod.DeclaringType;
 				this.CustomAttributes = [.. this.CommandMethod.GetCustomAttributes().Where(x => !x.GetType().Namespace.StartsWith("DisCatSharp", StringComparison.Ordinal))];
 			}
-			else if (ApplicationCommandsExtension.GroupCommands.Any(x => x.CommandId == this.Id))
+			else if (extension.State.GroupCommands.Any(x => x.CommandId == this.Id))
 			{
-				this.CommandType = ApplicationCommandsExtension.GroupCommands.First(x => x.CommandId == this.Id).Methods.First().Value.DeclaringType;
+				this.CommandType = extension.State.GroupCommands.First(x => x.CommandId == this.Id).Methods.First().Value.DeclaringType;
 				this.ContainingType = this.CommandType.DeclaringType;
 				this.CustomAttributes = [.. this.CommandType.GetCustomAttributes().Where(x => !x.GetType().Namespace.StartsWith("DisCatSharp", StringComparison.Ordinal))];
 			}

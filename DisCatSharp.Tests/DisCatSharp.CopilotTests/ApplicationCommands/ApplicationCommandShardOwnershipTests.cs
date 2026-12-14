@@ -11,6 +11,7 @@ using DisCatSharp.ApplicationCommands;
 using DisCatSharp.ApplicationCommands.Attributes;
 using DisCatSharp.ApplicationCommands.Context;
 using DisCatSharp.Entities;
+using DisCatSharp.Entities.Core;
 using DisCatSharp.Net;
 
 using Xunit;
@@ -72,6 +73,36 @@ public sealed class ApplicationCommandShardOwnershipTests
 		/// <summary>Returns no registered service.</summary>
 		/// <param name="serviceType">The requested service type.</param>
 		public object? GetService(Type serviceType) => null;
+	}
+
+	/// <summary>Verifies that local shards share state only within their own wrapper.</summary>
+	[Fact]
+	public async Task CommandStateBelongsToOneShardedClient()
+	{
+		await using var first = CreateShardedClient();
+		await using var second = CreateShardedClient();
+		var firstExtensions = await first.UseApplicationCommandsAsync();
+		var secondExtensions = await second.UseApplicationCommandsAsync();
+
+		Assert.Same(firstExtensions[3].State, firstExtensions[7].State);
+		Assert.Same(secondExtensions[3].State, secondExtensions[7].State);
+		Assert.NotSame(firstExtensions[3].State, secondExtensions[3].State);
+		Assert.Equal(2, firstExtensions[3].State.LocalShardCount);
+		Assert.True(firstExtensions[3].State.HandledInteractions.TryAdd(73, 0));
+		Assert.False(firstExtensions[7].State.HandledInteractions.TryAdd(73, 0));
+		Assert.True(secondExtensions[7].State.HandledInteractions.TryAdd(73, 0));
+	}
+
+	/// <summary>Prepares a sparse local layout without opening a socket or calling Discord.</summary>
+	private static DiscordShardedClient CreateShardedClient()
+	{
+		var client = new DiscordShardedClient(new DiscordConfiguration
+		{
+			Token = "test-token",
+			Gateway = new() { Sharding = new() { TotalShardCount = 8, ShardIds = [3, 7] } }
+		});
+		client.InitializeShards(new GatewayInfo { ShardCount = 8 });
+		return client;
 	}
 
 	/// <summary>Creates a client belonging to a fixed eight-shard layout.</summary>

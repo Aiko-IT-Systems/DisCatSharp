@@ -345,8 +345,8 @@ internal class RegistrationWorker
 	/// <returns>A list of command ids.</returns>
 	private static List<ulong>? BuildGuildDeleteList(DiscordClient client, ulong guildId, List<DiscordApplicationCommand>? updateList = null)
 	{
-		if (ApplicationCommandsExtension.GuildDiscordCommands.Count is 0
-			|| !ApplicationCommandsExtension.GuildDiscordCommands!.TryGetFirstValueByKey(guildId, out var discord)
+		if (client.GetExtension<ApplicationCommandsExtension>()!.GuildDiscordCommands.Count is 0
+			|| !client.GetExtension<ApplicationCommandsExtension>()!.GuildDiscordCommands!.TryGetFirstValueByKey(guildId, out var discord)
 		)
 			return null;
 
@@ -375,7 +375,7 @@ internal class RegistrationWorker
 		if (updateList is null)
 			return null;
 
-		var success = ApplicationCommandsExtension.GuildDiscordCommands.TryGetFirstValueByKey(guildId, out var discord);
+		var success = client.GetExtension<ApplicationCommandsExtension>()!.GuildDiscordCommands.TryGetFirstValueByKey(guildId, out var discord);
 		List<DiscordApplicationCommand> newCommands = [];
 
 		if (!success || discord is null || discord.Count is 0)
@@ -398,9 +398,9 @@ internal class RegistrationWorker
 		List<DiscordApplicationCommand>? unchangedCommands
 		) BuildGuildOverwriteList(DiscordClient client, ulong guildId, List<DiscordApplicationCommand>? updateList = null)
 	{
-		if (ApplicationCommandsExtension.GuildDiscordCommands.Count is 0
-			|| ApplicationCommandsExtension.GuildDiscordCommands.All(l => l.Key != guildId) || updateList is null
-			|| !ApplicationCommandsExtension.GuildDiscordCommands!.TryGetFirstValueByKey(guildId, out var discord)
+		if (client.GetExtension<ApplicationCommandsExtension>()!.GuildDiscordCommands.Count is 0
+			|| client.GetExtension<ApplicationCommandsExtension>()!.GuildDiscordCommands.All(l => l.Key != guildId) || updateList is null
+			|| !client.GetExtension<ApplicationCommandsExtension>()!.GuildDiscordCommands!.TryGetFirstValueByKey(guildId, out var discord)
 		)
 			return (null, null);
 

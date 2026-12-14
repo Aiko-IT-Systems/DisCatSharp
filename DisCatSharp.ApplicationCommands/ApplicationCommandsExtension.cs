@@ -42,30 +42,8 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 	/// </summary>
 	internal ApplicationCommandsConfiguration Configuration { get; }
 
-	/// <summary>
-	///     Lock object for synchronizing access to shared static collections.
-	/// </summary>
-	private static readonly Lock s_collectionLock = new();
-
-	/// <summary>
-	///     Sets a list of registered commands. The key is the guild id (null if global).
-	/// </summary>
-	private static readonly List<KeyValuePair<ulong?, IReadOnlyList<DiscordApplicationCommand>>> s_registeredCommands = [];
-
-	/// <summary>
-	///     Sets a list of registered global commands.
-	/// </summary>
-	internal static readonly List<DiscordApplicationCommand> GlobalCommandsInternal = [];
-
-	/// <summary>
-	///     Sets a list of registered guild commands mapped by guild id.
-	/// </summary>
-	internal static readonly Dictionary<ulong, IReadOnlyList<DiscordApplicationCommand>> GuildCommandsInternal = [];
-
-	/// <summary>
-	///     Gets a list of handled interactions. Fix for double interaction execution bug.
-	/// </summary>
-	internal static readonly ConcurrentDictionary<ulong, byte> HandledInteractions = new();
+	/// <summary>The registration and dispatch state owned by this local client group.</summary>
+	internal ApplicationCommandsState State { get; }
 
 	/// <summary>
 	///     Fires the application command module ready event.
@@ -130,10 +108,12 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 	///     Initializes a new instance of the <see cref="ApplicationCommandsExtension" /> class.
 	/// </summary>
 	/// <param name="configuration">The configuration.</param>
-	internal ApplicationCommandsExtension(ApplicationCommandsConfiguration? configuration = null)
+	/// <param name="state">The local sharded client state, or null for a standalone client.</param>
+	internal ApplicationCommandsExtension(ApplicationCommandsConfiguration? configuration = null, ApplicationCommandsState? state = null)
 	{
 
 		this.Configuration = configuration is null ? new() : new(configuration);
+		this.State = state ?? new();
 
 		this._slashError = new("SLASHCOMMAND_ERRORED", TimeSpan.Zero, null!);
 		this._slashExecuted = new("SLASHCOMMAND_EXECUTED", TimeSpan.Zero, null!);
@@ -149,26 +129,6 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 	}
 
 	/// <summary>
-	///     A list of methods for top level commands.
-	/// </summary>
-	internal static List<CommandMethod> CommandMethods { get; set; } = [];
-
-	/// <summary>
-	///     List of groups.
-	/// </summary>
-	internal static List<GroupCommand> GroupCommands { get; set; } = [];
-
-	/// <summary>
-	///     List of groups with subgroups.
-	/// </summary>
-	internal static List<SubGroupCommand> SubGroupCommands { get; set; } = [];
-
-	/// <summary>
-	///     List of context menus.
-	/// </summary>
-	internal static List<ContextMenuCommand> ContextMenuCommands { get; set; } = [];
-
-	/// <summary>
 	///     Remote global command snapshot for this registration pass.
 	/// </summary>
 	private IReadOnlyList<DiscordApplicationCommand> _globalDiscordCommands = [];
@@ -176,17 +136,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 	/// <summary>
 	///     List of guild commands on discords backend.
 	/// </summary>
-	internal static Dictionary<ulong, List<DiscordApplicationCommand>> GuildDiscordCommands { get; set; } = [];
-
-	/// <summary>
-	///     Singleton modules.
-	/// </summary>
-	private static List<object> s_singletonModules { get; } = [];
-
-	/// <summary>
-	///     Set to true if anything fails when registering.
-	/// </summary>
-	private static bool s_errored { get; set; }
+	internal Dictionary<ulong, List<DiscordApplicationCommand>> GuildDiscordCommands { get; private set; } = [];
 
 	/// <summary>
 	///     Gets a list of registered commands. The key is the guild id (null if global).
@@ -195,10 +145,10 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 	{
 		get
 		{
-			lock (s_collectionLock)
+			lock (this.State.Sync)
 			{
-				return s_registeredCommands.Select(guild =>
-					new KeyValuePair<ulong?, IReadOnlyList<RegisteredDiscordApplicationCommand>>(guild.Key, [.. guild.Value.Select(parent => new RegisteredDiscordApplicationCommand(parent))])).ToList().AsReadOnly();
+				return this.State.RegisteredCommands.Select(guild =>
+					new KeyValuePair<ulong?, IReadOnlyList<RegisteredDiscordApplicationCommand>>(guild.Key, [.. guild.Value.Select(parent => new RegisteredDiscordApplicationCommand(parent, this))])).ToList().AsReadOnly();
 			}
 		}
 	}
@@ -210,9 +160,9 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 	{
 		get
 		{
-			lock (s_collectionLock)
+			lock (this.State.Sync)
 			{
-				return GlobalCommandsInternal.ToList().AsReadOnly();
+				return this.State.GlobalCommands.ToList().AsReadOnly();
 			}
 		}
 	}
@@ -224,9 +174,9 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 	{
 		get
 		{
-			lock (s_collectionLock)
+			lock (this.State.Sync)
 			{
-				return GuildCommandsInternal.ToDictionary(kvp => kvp.Key, kvp => kvp.Value).AsReadOnly();
+				return this.State.GuildCommands.ToDictionary(kvp => kvp.Key, kvp => kvp.Value).AsReadOnly();
 			}
 		}
 	}
@@ -235,11 +185,6 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 	///     Gets the guild ids where the applications.commands scope is missing.
 	/// </summary>
 	private List<ulong> MISSING_SCOPE_GUILD_IDS { get; set; } = [];
-
-	/// <summary>
-	///     Gets the guild ids where the applications.commands scope is missing.
-	/// </summary>
-	private static List<ulong> s_missingScopeGuildIdsGlobal { get; } = [];
 
 	/// <summary>
 	///     Gets whether debug is enabled.
@@ -263,11 +208,6 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 	internal bool CheckAllGuilds => this.Configuration.CheckAllGuilds;
 
 	/// <summary>
-	///     Gets whether the registration check should be manually overridden.
-	/// </summary>
-	internal static bool ManOr { get; set; }
-
-	/// <summary>
 	///     Gets whether interactions should be automatically deffered.
 	/// </summary>
 	internal bool AutoDeferEnabled => this.Configuration.AutoDefer;
@@ -276,11 +216,6 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 	///     Whether this module finished the startup.
 	/// </summary>
 	internal bool ShardStartupFinished { get; set; } = false;
-
-	/// <summary>
-	///     Whether this module finished the startup.
-	/// </summary>
-	internal static bool StartupFinished { get; set; } = false;
 
 	/// <summary>
 	///     Gets the service provider this module was configured with.
@@ -294,17 +229,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 	internal bool IsCalledByUnitTest => this.Configuration.UnitTestMode;
 
 	/// <summary>
-	///     Gets the shard count.
-	/// </summary>
-	internal static int ShardCount { get; set; } = 1;
-
-	/// <summary>
-	///     Gets the count of shards who finished initializing the module.
-	/// </summary>
-	internal static int FinishedShardCount { get; set; } = 0;
-
-	/// <summary>
-	///     Gets whether the finish event was fired.
+	///     Gets the legacy process-wide readiness indicator. Setting it does not change any client group's readiness.
 	/// </summary>
 	public static bool FinishFired { get; set; } = false;
 
@@ -341,7 +266,6 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 			throw new InvalidOperationException("What did I tell you?");
 
 		this.Client = client;
-		ShardCount = client.ShardCount;
 
 		this.Client.InternalReadyEv.Register(this.OnGatewayReadyAsync);
 		this.Client.InternalInteractionCreated.Register(this.CatchInteractionsOnStartup);
@@ -490,27 +414,25 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 	public void CleanModule()
 	{
 		this._updateList.Clear();
-		s_singletonModules.Clear();
-		s_errored = false;
-		ShardCount = 1;
-		lock (s_collectionLock)
+		lock (this.State.Sync)
 		{
-			CommandMethods.Clear();
-			GroupCommands.Clear();
-			ContextMenuCommands.Clear();
-			SubGroupCommands.Clear();
-			s_registeredCommands.Clear();
-			GlobalCommandsInternal.Clear();
-			GuildCommandsInternal.Clear();
+			this.State.CommandMethods.Clear();
+			this.State.GroupCommands.Clear();
+			this.State.ContextMenuCommands.Clear();
+			this.State.SubGroupCommands.Clear();
+			this.State.RegisteredCommands.Clear();
+			this.State.GlobalCommands.Clear();
+			this.State.GuildCommands.Clear();
+			this.State.SingletonModules.Clear();
+			this.State.MissingScopeGuildIds.Clear();
+			this.State.HandledInteractions.Clear();
+			this.State.RegistrationFailed = false;
+			this.State.FinishedShardCount = 0;
+			this.State.FinishFired = false;
 		}
 
-		s_singletonModules.Clear();
-		s_missingScopeGuildIdsGlobal.Clear();
 		this.MISSING_SCOPE_GUILD_IDS.Clear();
-		HandledInteractions.Clear();
-		FinishedShardCount = 0;
 		FinishFired = false;
-		StartupFinished = false;
 		this.ShardStartupFinished = false;
 		this.Client.InteractionCreated += this.CatchInteractionsOnStartup;
 		this.Client.ContextMenuInteractionCreated += this.CatchContextMenuInteractionsOnStartup;
@@ -704,7 +626,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 			}
 
 			this._entryPointCommand = null;
-			GuildDiscordCommands = [];
+			this.GuildDiscordCommands = [];
 
 			this.Client.Logger.Log(ApplicationCommandsLogLevel, "Shard {shard} has {guilds} guilds", this.Client.ShardId, this.Client.ReadyGuildIds.Count);
 			List<ulong> failedGuilds = [];
@@ -744,7 +666,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 						switch (unauthorized)
 						{
 							case false when commands is not null && commands.Count is not 0:
-								GuildDiscordCommands.Add(guild, [.. commands]);
+								this.GuildDiscordCommands.Add(guild, [.. commands]);
 								break;
 							case true:
 								failedGuilds.Add(guild);
@@ -830,17 +752,19 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 
 			cancellationToken.ThrowIfCancellationRequested();
 			this.MISSING_SCOPE_GUILD_IDS = [.. failedGuilds];
-			s_missingScopeGuildIdsGlobal.AddRange(failedGuilds);
 			this.ShardStartupFinished = true;
-			FinishedShardCount++;
+			lock (this.State.Sync)
+			{
+				this.State.MissingScopeGuildIds.AddRange(failedGuilds);
+				this.State.FinishedShardCount++;
+			}
 
-			StartupFinished = FinishedShardCount == ShardCount;
 
 			this.Client.Logger.Log(LogLevel.Information, "Application command setup finished for shard {ShardId}, enabling receiving", this.Client.ShardId);
 			await this._applicationCommandsModuleStartupFinished.InvokeAsync(this, new(this.Configuration.ServiceProvider)
 			{
-				RegisteredGlobalCommands = GlobalCommandsInternal,
-				RegisteredGuildCommands = GuildCommandsInternal,
+				RegisteredGlobalCommands = this.GlobalCommands,
+				RegisteredGuildCommands = this.GuildCommands,
 				GuildsWithoutScope = this.MISSING_SCOPE_GUILD_IDS,
 				ShardId = this.Client.ShardId
 			}).ConfigureAwait(false);
@@ -964,7 +888,8 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 						commandTypeSources.AddRange(slashGroupsTuple.commandTypeSources);
 
 					if (slashGroupsTuple.singletonModules is not null && slashGroupsTuple.singletonModules.Count is not 0)
-						s_singletonModules.AddRange(slashGroupsTuple.singletonModules);
+						lock (this.State.Sync)
+							this.State.SingletonModules.AddRange(slashGroupsTuple.singletonModules);
 
 					if (slashGroupsTuple.groupCommands is not null && slashGroupsTuple.groupCommands.Count is not 0)
 						groupCommands.AddRange(slashGroupsTuple.groupCommands);
@@ -1046,7 +971,11 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 
 					//Accounts for lifespans
 					if (module.GetCustomAttribute<ApplicationCommandModuleLifespanAttribute>() is not null && module.GetCustomAttribute<ApplicationCommandModuleLifespanAttribute>().Lifespan is ApplicationCommandModuleLifespan.Singleton)
-						s_singletonModules.Add(CreateInstance(module, this.Configuration.ServiceProvider));
+						{
+						var singleton = CreateInstance(module, this.Configuration.ServiceProvider);
+						lock (this.State.Sync)
+							this.State.SingletonModules.Add(singleton);
+					}
 				}
 			}
 			catch (NullReferenceException ex)
@@ -1067,11 +996,11 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 						this.Client.Logger.LogCritical(ex, @"There was an error parsing the application commands");
 				}
 
-				s_errored = true;
+				this.State.RegistrationFailed = true;
 			}
 		}
 
-		if (!s_errored && !IsCalledByUnitTest)
+		if (!this.State.RegistrationFailed && !IsCalledByUnitTest)
 		{
 			updateList = [.. updateList.DistinctBy(x => x.Name)];
 			if (this.Configuration.GenerateTranslationFilesOnly)
@@ -1126,9 +1055,9 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 								{
 									var actualCommands = regCommands.Distinct().ToList();
 									commands.AddRange(actualCommands);
-									lock (s_collectionLock)
+									lock (this.State.Sync)
 									{
-										GuildCommandsInternal.Add(guildId.Value, actualCommands);
+										this.State.GuildCommands.Add(guildId.Value, actualCommands);
 									}
 									try
 									{
@@ -1139,8 +1068,8 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 									{ }
 								}
 							}
-							else if (GuildDiscordCommands.Count is not 0)
-								foreach (var cmd in GuildDiscordCommands.First(x => x.Key == guildId.Value).Value)
+							else if (this.GuildDiscordCommands.TryGetValue(guildId.Value, out var remoteGuildCommands))
+								foreach (var cmd in remoteGuildCommands)
 									try
 									{
 										await this.Client.DeleteGuildApplicationCommandAsync(guildId.Value, cmd.Id, cancellationToken).ConfigureAwait(false);
@@ -1173,24 +1102,24 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 					}
 
 					//Adds to the global lists finally
-					lock (s_collectionLock)
+					lock (this.State.Sync)
 					{
-						CommandMethods.AddRange(commandMethods.DistinctBy(x => x.Name));
-						GroupCommands.AddRange(groupCommands.DistinctBy(x => x.Name));
-						SubGroupCommands.AddRange(subGroupCommands.DistinctBy(x => x.Name));
-						ContextMenuCommands.AddRange(contextMenuCommands.DistinctBy(x => x.Name));
+						this.State.CommandMethods.AddRange(commandMethods.DistinctBy(x => x.Name));
+						this.State.GroupCommands.AddRange(groupCommands.DistinctBy(x => x.Name));
+						this.State.SubGroupCommands.AddRange(subGroupCommands.DistinctBy(x => x.Name));
+						this.State.ContextMenuCommands.AddRange(contextMenuCommands.DistinctBy(x => x.Name));
 
 						if (guildId is null)
 							foreach (var command in commands)
 							{
-								var index = GlobalCommandsInternal.FindIndex(registered => registered.Id == command.Id);
+								var index = this.State.GlobalCommands.FindIndex(registered => registered.Id == command.Id);
 								if (index < 0)
-									GlobalCommandsInternal.Add(command);
+									this.State.GlobalCommands.Add(command);
 								else if (this.Client.ShardId is 0)
-									GlobalCommandsInternal[index] = command;
+									this.State.GlobalCommands[index] = command;
 							}
 
-						s_registeredCommands.Add(new(guildId, [.. commands]));
+						this.State.RegisteredCommands.Add(new(guildId, [.. commands]));
 					}
 
 					foreach (var app in commandMethods.Select(command => types.First(t => t.Type == command.Method.DeclaringType)))
@@ -1201,13 +1130,13 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 						{
 							Handled = true,
 							GuildId = guildId.Value,
-							RegisteredCommands = GuildCommandsInternal.FirstOrDefault(c => c.Key == guildId.Value).Value ?? []
+							RegisteredCommands = this.GuildCommands.GetValueOrDefault(guildId.Value) ?? []
 						}).ConfigureAwait(false);
 					else if (this.Client.ShardId is 0)
 						await this._globalApplicationCommandsRegistered.InvokeAsync(this, new(this.Configuration.ServiceProvider)
 						{
 							Handled = true,
-							RegisteredCommands = GlobalCommandsInternal
+							RegisteredCommands = this.GlobalCommands
 						}).ConfigureAwait(false);
 
 					await this.CheckRegistrationStartup(translation, groupTranslation, guildId);
@@ -1230,19 +1159,19 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 							this.Client.Logger.LogCritical(ex, @"There was an general error registering application commands");
 					}
 
-					s_errored = true;
+					this.State.RegistrationFailed = true;
 				}
 		}
 		else if (IsCalledByUnitTest)
 		{
-			lock (s_collectionLock)
+			lock (this.State.Sync)
 			{
-				CommandMethods.AddRange(commandMethods.DistinctBy(x => x.Name));
-				GroupCommands.AddRange(groupCommands.DistinctBy(x => x.Name));
-				SubGroupCommands.AddRange(subGroupCommands.DistinctBy(x => x.Name));
-				ContextMenuCommands.AddRange(contextMenuCommands.DistinctBy(x => x.Name));
+				this.State.CommandMethods.AddRange(commandMethods.DistinctBy(x => x.Name));
+				this.State.GroupCommands.AddRange(groupCommands.DistinctBy(x => x.Name));
+				this.State.SubGroupCommands.AddRange(subGroupCommands.DistinctBy(x => x.Name));
+				this.State.ContextMenuCommands.AddRange(contextMenuCommands.DistinctBy(x => x.Name));
 
-				s_registeredCommands.Add(new(guildId, [.. unitTestCommands]));
+				this.State.RegisteredCommands.Add(new(guildId, [.. unitTestCommands]));
 			}
 
 			foreach (var app in commandMethods.Select(command => types.First(t => t.Type == command.Method.DeclaringType)))
@@ -1253,13 +1182,13 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 				{
 					Handled = true,
 					GuildId = guildId.Value,
-					RegisteredCommands = GuildCommandsInternal.FirstOrDefault(c => c.Key == guildId.Value).Value ?? []
+					RegisteredCommands = this.GuildCommands.GetValueOrDefault(guildId.Value) ?? []
 				}).ConfigureAwait(false);
 			else
 				await this._globalApplicationCommandsRegistered.InvokeAsync(this, new(this.Configuration.ServiceProvider)
 				{
 					Handled = true,
-					RegisteredCommands = GlobalCommandsInternal
+					RegisteredCommands = this.GlobalCommands
 				}).ConfigureAwait(false);
 		}
 	}
@@ -1328,17 +1257,26 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 	/// </summary>
 	private async Task CheckStartupFinishAsync(ApplicationCommandsExtension sender, ApplicationCommandsModuleStartupFinishedEventArgs args)
 	{
-		if (StartupFinished)
-			if (!FinishFired)
+		List<ulong>? missingScope = null;
+		lock (this.State.Sync)
+		{
+			if (this.State.FinishedShardCount == this.State.LocalShardCount && !this.State.FinishFired)
 			{
-				await this._applicationCommandsModuleReady.InvokeAsync(sender, new(this.Configuration.ServiceProvider)
-				{
-					GuildsWithoutScope = s_missingScopeGuildIdsGlobal
-				}).ConfigureAwait(false);
-				FinishFired = true;
-				if (this.Configuration.GenerateTranslationFilesOnly)
-					Environment.Exit(0);
+				this.State.FinishFired = true;
+				missingScope = [.. this.State.MissingScopeGuildIds];
 			}
+		}
+
+		if (missingScope is not null)
+		{
+			await this._applicationCommandsModuleReady.InvokeAsync(sender, new(this.Configuration.ServiceProvider)
+			{
+				GuildsWithoutScope = missingScope
+			}).ConfigureAwait(false);
+			FinishFired = true;
+			if (this.Configuration.GenerateTranslationFilesOnly)
+				Environment.Exit(0);
+		}
 
 		args.Handled = false;
 	}
@@ -1359,7 +1297,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 			return Task.FromResult(true);
 		}
 
-		if (!HandledInteractions.TryAdd(e.Interaction.Id, 0))
+		if (!this.State.HandledInteractions.TryAdd(e.Interaction.Id, 0))
 		{
 			this.Client.Logger.Log(ApplicationCommandsLogLevel, "Ignoring, already received");
 			return Task.FromResult(true);
@@ -1405,7 +1343,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 					var commandExecuted = false;
 					try
 					{
-						if (s_errored)
+						if (this.State.RegistrationFailed)
 						{
 							await e.Interaction.CreateResponseAsync(InteractionResponseType.ChannelMessageWithSource, new DiscordInteractionResponseBuilder().WithContent("Application commands failed to register properly on startup.").AsEphemeral()).ConfigureAwait(false);
 							throw new InvalidOperationException("Application commands failed to register properly on startup.");
@@ -1414,11 +1352,11 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 						List<CommandMethod> methods;
 						List<GroupCommand> groups;
 						List<SubGroupCommand> subgroups;
-						lock (s_collectionLock)
+						lock (this.State.Sync)
 						{
-							methods = [.. CommandMethods.Where(x => x.CommandId == e.Interaction.Data.Id)];
-							groups = [.. GroupCommands.Where(x => x.CommandId == e.Interaction.Data.Id)];
-							subgroups = [.. SubGroupCommands.Where(x => x.CommandId == e.Interaction.Data.Id)];
+							methods = [.. this.State.CommandMethods.Where(x => x.CommandId == e.Interaction.Data.Id)];
+							groups = [.. this.State.GroupCommands.Where(x => x.CommandId == e.Interaction.Data.Id)];
+							subgroups = [.. this.State.SubGroupCommands.Where(x => x.CommandId == e.Interaction.Data.Id)];
 						}
 						if (methods.Count is 0 && groups.Count is 0 && subgroups.Count is 0)
 						{
@@ -1487,18 +1425,18 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 
 					break;
 				}
-				case InteractionType.AutoComplete when s_errored:
+				case InteractionType.AutoComplete when this.State.RegistrationFailed:
 					throw new InvalidOperationException("Application commands failed to register properly on startup.");
 				case InteractionType.AutoComplete:
 				{
 					List<CommandMethod> methods;
 					List<GroupCommand> groups;
 					List<SubGroupCommand> subgroups;
-					lock (s_collectionLock)
+					lock (this.State.Sync)
 					{
-						methods = [.. CommandMethods.Where(x => x.CommandId == e.Interaction.Data.Id)];
-						groups = [.. GroupCommands.Where(x => x.CommandId == e.Interaction.Data.Id)];
-						subgroups = [.. SubGroupCommands.Where(x => x.CommandId == e.Interaction.Data.Id)];
+						methods = [.. this.State.CommandMethods.Where(x => x.CommandId == e.Interaction.Data.Id)];
+						groups = [.. this.State.GroupCommands.Where(x => x.CommandId == e.Interaction.Data.Id)];
+						subgroups = [.. this.State.SubGroupCommands.Where(x => x.CommandId == e.Interaction.Data.Id)];
 					}
 					if (methods.Count is 0 && groups.Count is 0 && subgroups.Count is 0)
 						throw new InvalidOperationException("An autocomplete interaction was created, but no command was registered for it");
@@ -1666,7 +1604,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 	private Task ContextMenuHandler(DiscordClient client, ContextMenuInteractionCreateEventArgs e)
 	{
 		this.Client.Logger.Log(ApplicationCommandsLogLevel, "Got context menu interaction on shard {shard}", this.Client.ShardId);
-		if (!HandledInteractions.TryAdd(e.Interaction.Id, 0))
+		if (!this.State.HandledInteractions.TryAdd(e.Interaction.Id, 0))
 		{
 			this.Client.Logger.Log(ApplicationCommandsLogLevel, "Ignoring, already received");
 			return Task.FromResult(true);
@@ -1708,7 +1646,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 
 			try
 			{
-				if (s_errored)
+				if (this.State.RegistrationFailed)
 				{
 					await e.Interaction.CreateResponseAsync(InteractionResponseType.ChannelMessageWithSource, new DiscordInteractionResponseBuilder().WithContent("Context menus failed to register properly on startup.").AsEphemeral()).ConfigureAwait(false);
 					throw new InvalidOperationException("Context menus failed to register properly on startup.");
@@ -1716,9 +1654,9 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 
 				//Gets the method for the command
 				ContextMenuCommand? method;
-				lock (s_collectionLock)
+				lock (this.State.Sync)
 				{
-					method = ContextMenuCommands.FirstOrDefault(x => x.CommandId == e.Interaction.Data.Id);
+					method = this.State.ContextMenuCommands.FirstOrDefault(x => x.CommandId == e.Interaction.Data.Id);
 				}
 
 				if (method == null)
@@ -1792,7 +1730,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 					//Accounts for static methods and adds DI
 					method.IsStatic ? ActivatorUtilities.CreateInstance(this.Configuration?.ServiceProvider, method.DeclaringType) : CreateInstance(method.DeclaringType, this.Configuration?.ServiceProvider),
 				//If singleton, gets it from the singleton list
-				ApplicationCommandModuleLifespan.Singleton => s_singletonModules.First(x => ReferenceEquals(x.GetType(), method.DeclaringType)),
+				ApplicationCommandModuleLifespan.Singleton => this.GetSingletonModule(method.DeclaringType!),
 				_ => throw new($"An unknown {nameof(ApplicationCommandModuleLifespanAttribute)} scope was specified on command {context.CommandName}")
 			};
 
@@ -1844,6 +1782,15 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 			context.ServiceScope?.Dispose();
 			context.ServiceScope = null;
 		}
+	}
+
+	/// <summary>Finds the singleton module registered in the current client group.</summary>
+	/// <param name="type">The declaring module type.</param>
+	/// <returns>The registered singleton module.</returns>
+	private object GetSingletonModule(Type type)
+	{
+		lock (this.State.Sync)
+			return this.State.SingletonModules.First(module => ReferenceEquals(module.GetType(), type));
 	}
 
 	/// <summary>
@@ -2361,12 +2308,12 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 		_registeredCommands.Clear();
 		s_contextMenuCommands.Clear();
 		GlobalDiscordCommands.Clear();
-		GuildDiscordCommands.Clear();
-		GuildCommandsInternal.Clear();
-		GlobalCommandsInternal.Clear();
+		this.GuildDiscordCommands.Clear();
+		this.State.GuildCommands.Clear();
+		this.State.GlobalCommands.Clear();
 		GlobalDiscordCommands = null;
-		GuildDiscordCommands = null;
-		s_errored = false;
+		this.GuildDiscordCommands = null;
+		this.State.RegistrationFailed = false;
 
 		/*if (Configuration != null && this.Configuration.EnableDefaultHelp)
 		{
