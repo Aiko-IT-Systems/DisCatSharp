@@ -1,0 +1,118 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+
+using DisCatSharp.ApplicationCommands;
+using DisCatSharp.ApplicationCommands.Attributes;
+using DisCatSharp.ApplicationCommands.Context;
+using DisCatSharp.Entities;
+using DisCatSharp.Net;
+
+using Xunit;
+
+namespace DisCatSharp.Copilot.Tests.ApplicationCommands;
+
+/// <summary>Exercises automatic global command registration against a fake REST transport.</summary>
+public sealed class ApplicationCommandShardOwnershipTests
+{
+	/// <summary>Verifies followers bind command IDs without writes, while only shard zero publishes.</summary>
+	[Fact]
+	public async Task OnlyShardZeroMutatesGlobalCommands()
+	{
+		await using var follower = CreateClient(7);
+		var followerTransport = InstallTransport(follower);
+		var followerExtension = Attach(follower);
+		await follower.InternalReadyEv.InvokeAsync(follower, new(null!));
+		await followerExtension.QueueGatewayRegistration().WaitAsync(TimeSpan.FromSeconds(10));
+
+		Assert.True(followerExtension.ShardStartupFinished);
+		Assert.Equal(new[] { "GET" }, followerTransport.GlobalMethods);
+		var binding = Assert.Single(followerExtension.RegisteredCommands.SelectMany(group => group.Value), command => command.Id == 47201);
+		Assert.Equal(nameof(OwnershipProbe.Probe), binding.CommandMethod?.Name);
+
+		await using var publisher = CreateClient(0);
+		var publisherTransport = InstallTransport(publisher);
+		var publisherExtension = Attach(publisher);
+		await publisher.InternalReadyEv.InvokeAsync(publisher, new(null!));
+		await publisherExtension.QueueGatewayRegistration().WaitAsync(TimeSpan.FromSeconds(10));
+
+		Assert.True(publisherExtension.ShardStartupFinished);
+		Assert.Contains("DELETE", publisherTransport.GlobalMethods);
+		Assert.Contains(publisherTransport.GlobalMethods, method => method is "POST" or "PATCH" or "PUT");
+	}
+
+	/// <summary>Creates a client belonging to a fixed eight-shard layout.</summary>
+	/// <param name="id">The global shard ID.</param>
+	private static DiscordClient CreateClient(int id)
+		=> new(new DiscordConfiguration { Token = "test-token", Gateway = new() { ShardId = id, ShardCount = 8 } })
+		{
+			CurrentApplication = new DiscordApplication { Id = 47200 }
+		};
+
+	/// <summary>Attaches the same discovered global module on each shard.</summary>
+	/// <param name="client">The shard receiving the extension.</param>
+	private static ApplicationCommandsExtension Attach(DiscordClient client)
+	{
+		var extension = client.UseApplicationCommands(new() { EnableDefaultHelp = false });
+		extension.RegisterGlobalCommands<OwnershipProbe>();
+		return extension;
+	}
+
+	/// <summary>Replaces the HTTP transport before any registration can reach Discord.</summary>
+	/// <param name="client">The client whose transport to replace.</param>
+	private static RegistrationTransport InstallTransport(DiscordClient client)
+	{
+		var rest = client.ApiClient.Rest;
+		var original = rest.HttpClient;
+		var handler = new RegistrationTransport();
+		var replacement = new HttpClient(handler);
+		foreach (var header in original.DefaultRequestHeaders)
+			replacement.DefaultRequestHeaders.TryAddWithoutValidation(header.Key, header.Value);
+
+		typeof(RestClient).GetField("<HttpClient>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(rest, replacement);
+		original.Dispose();
+		return handler;
+	}
+
+	/// <summary>A locally discoverable command shared by all workers.</summary>
+	public sealed class OwnershipProbe : ApplicationCommandsModule
+	{
+		/// <summary>Provides a local handler for the remote command ID.</summary>
+		/// <param name="context">The interaction context.</param>
+		[SlashCommand("owner-probe", "New definition")]
+		public Task Probe(InteractionContext context) => Task.CompletedTask;
+	}
+
+	/// <summary>Serves an existing command with a stale description and a stale extra command.</summary>
+	private sealed class RegistrationTransport : HttpMessageHandler
+	{
+		/// <summary>The request methods that reached the global command endpoint.</summary>
+		public List<string> GlobalMethods { get; } = [];
+
+		/// <summary>Returns a synthetic response and records writes and reads separately.</summary>
+		/// <param name="request">The captured request.</param>
+		/// <param name="cancellationToken">The request cancellation token.</param>
+		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+		{
+			if (!request.RequestUri!.AbsolutePath.StartsWith("/api/v10/applications/47200/commands", StringComparison.Ordinal))
+				throw new InvalidOperationException($"Unexpected request: {request.Method} {request.RequestUri}");
+
+			var method = request.Method.Method;
+			this.GlobalMethods.Add(method);
+			const string current = """{"id":"47201","application_id":"47200","name":"owner-probe","description":"New definition","type":1}""";
+			var json = method switch
+			{
+				"GET" => """[{"id":"47201","application_id":"47200","name":"owner-probe","description":"Old definition","type":1},{"id":"47202","application_id":"47200","name":"outdated","description":"Old","type":1}]""",
+				"PUT" => $"[{current}]",
+				"DELETE" => "",
+				_ => current
+			};
+			return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) });
+		}
+	}
+}

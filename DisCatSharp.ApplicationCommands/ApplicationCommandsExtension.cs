@@ -173,9 +173,9 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 	internal static List<ContextMenuCommand> ContextMenuCommands { get; set; } = [];
 
 	/// <summary>
-	///     List of global commands on discords backend.
+	///     Remote global command snapshot for this registration pass.
 	/// </summary>
-	internal static List<DiscordApplicationCommand> GlobalDiscordCommands { get; set; } = [];
+	private IReadOnlyList<DiscordApplicationCommand> _globalDiscordCommands = [];
 
 	/// <summary>
 	///     List of guild commands on discords backend.
@@ -312,7 +312,8 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 	/// </summary>
 	public static bool FinishFired { get; set; } = false;
 
-	internal static DiscordApplicationCommand? EntryPointCommand { get; set; } = null;
+	/// <summary>Entry point definition used by this extension's registration pass.</summary>
+	private DiscordApplicationCommand? _entryPointCommand;
 
 	/// <summary>Copies a fetched entry point so desired changes do not mutate the comparison snapshot.</summary>
 	/// <param name="source">The entry point returned by Discord.</param>
@@ -707,12 +708,14 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 				return;
 			}
 
-			GlobalDiscordCommands = [];
+			this._entryPointCommand = null;
 			GuildDiscordCommands = [];
 
 			this.Client.Logger.Log(ApplicationCommandsLogLevel, "Shard {shard} has {guilds} guilds", this.Client.ShardId, this.Client.ReadyGuildIds.Count);
 			List<ulong> failedGuilds = [];
 			var globalCommands = IsCalledByUnitTest ? null : (await this.Client.GetGlobalApplicationCommandsAsync(Configuration?.EnableLocalization ?? false, cancellationToken).ConfigureAwait(false))?.ToList() ?? null;
+
+			this._globalDiscordCommands = globalCommands is not null ? globalCommands : [];
 
 			var guilds = CheckAllGuilds ? this.Client.ReadyGuildIds : this._updateList.Where(x => x.Key is not null)?.Select(x => x.Key!.Value).Distinct().ToList();
 			var unknownGuilds = guilds is not null && this.Client.ReadyGuildIds.Count is not 0 ? guilds.Where(x => !this.Client.ReadyGuildIds.Contains(x)).ToList() : [];
@@ -776,8 +779,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 
 			if (globalCommands is not null && globalCommands.Count is not 0)
 			{
-				GlobalDiscordCommands.AddRange(globalCommands);
-				if (this.Client.Configuration.HasActivitiesEnabled)
+				if (this.Client.ShardId is 0 && this.Client.Configuration.HasActivitiesEnabled)
 				{
 					var entryPointCommand = globalCommands.FirstOrDefault(command => command.Type is ApplicationCommandType.PrimaryEntryPoint);
 					if (entryPointCommand is not null)
@@ -813,7 +815,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 							entryPointCommand.RawDescriptionLocalizations = null;
 						}
 
-						EntryPointCommand = entryPointCommand;
+						this._entryPointCommand = entryPointCommand;
 					}
 				}
 			}
@@ -1088,24 +1090,26 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 					{
 						if (guildId is null)
 						{
-							if (updateList.Count is not 0)
+							if (this.Client.ShardId is not 0)
 							{
-								var regCommands = await RegistrationWorker.RegisterGlobalCommandsAsync(this.Client, updateList, EntryPointCommand, cancellationToken).ConfigureAwait(false);
-								if (regCommands is not null)
-								{
-									var actualCommands = regCommands.Distinct().ToList();
-									commands.AddRange(actualCommands);
-									lock (s_collectionLock)
-									{
-										GlobalCommandsInternal.AddRange(actualCommands);
-									}
-								}
+								// Followers bind handlers to the existing remote IDs. They never publish or delete global commands.
+								commands.AddRange(this._globalDiscordCommands.Where(remote =>
+									updateList.Any(desired => desired.Name == remote.Name && desired.Type == remote.Type)));
+
+								if (commands.Count < updateList.Count)
+									this.Client.Logger.LogWarning("Shard {ShardId} could not bind all global commands. Publish them on shard zero before starting this shard with new command definitions.", this.Client.ShardId);
 							}
-							else if (GlobalDiscordCommands.Count is not 0)
-								foreach (var cmd in GlobalDiscordCommands)
+							else if (updateList.Count is not 0)
+							{
+								var regCommands = await RegistrationWorker.RegisterGlobalCommandsAsync(this.Client, updateList, this._globalDiscordCommands, this._entryPointCommand, cancellationToken).ConfigureAwait(false);
+								if (regCommands is not null)
+									commands.AddRange(regCommands.Distinct());
+							}
+							else if (this._globalDiscordCommands.Count is not 0)
+								foreach (var cmd in this._globalDiscordCommands)
 									try
 									{
-										if (EntryPointCommand is null || cmd.Type is not ApplicationCommandType.PrimaryEntryPoint)
+										if (this._entryPointCommand is null || cmd.Type is not ApplicationCommandType.PrimaryEntryPoint)
 											await this.Client.DeleteGlobalApplicationCommandAsync(cmd.Id, cancellationToken).ConfigureAwait(false);
 									}
 									catch (NotFoundException)
@@ -1176,6 +1180,16 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 						SubGroupCommands.AddRange(subGroupCommands.DistinctBy(x => x.Name));
 						ContextMenuCommands.AddRange(contextMenuCommands.DistinctBy(x => x.Name));
 
+						if (guildId is null)
+							foreach (var command in commands)
+							{
+								var index = GlobalCommandsInternal.FindIndex(registered => registered.Id == command.Id);
+								if (index < 0)
+									GlobalCommandsInternal.Add(command);
+								else if (this.Client.ShardId is 0)
+									GlobalCommandsInternal[index] = command;
+							}
+
 						s_registeredCommands.Add(new(guildId, [.. commands]));
 					}
 
@@ -1189,7 +1203,7 @@ public sealed class ApplicationCommandsExtension : BaseExtension, IDisposable
 							GuildId = guildId.Value,
 							RegisteredCommands = GuildCommandsInternal.FirstOrDefault(c => c.Key == guildId.Value).Value ?? []
 						}).ConfigureAwait(false);
-					else
+					else if (this.Client.ShardId is 0)
 						await this._globalApplicationCommandsRegistered.InvokeAsync(this, new(Configuration.ServiceProvider)
 						{
 							Handled = true,

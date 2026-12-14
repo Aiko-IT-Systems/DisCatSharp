@@ -22,19 +22,20 @@ internal class RegistrationWorker
 	/// </summary>
 	/// <param name="client">The discord client.</param>
 	/// <param name="commands">The command list.</param>
+	/// <param name="discord">The remote snapshot fetched by the registering client.</param>
 	/// <param name="entryPointCommand">The entry point command.</param>
 	/// <param name="cancellationToken">A token to cancel the request.</param>
 	/// <returns>A list of registered commands.</returns>
-	internal static async Task<List<DiscordApplicationCommand>?> RegisterGlobalCommandsAsync(DiscordClient client, List<DiscordApplicationCommand> commands, DiscordApplicationCommand? entryPointCommand = null, CancellationToken cancellationToken = default)
+	internal static async Task<List<DiscordApplicationCommand>?> RegisterGlobalCommandsAsync(DiscordClient client, List<DiscordApplicationCommand> commands, IReadOnlyList<DiscordApplicationCommand> discord, DiscordApplicationCommand? entryPointCommand = null, CancellationToken cancellationToken = default)
 	{
 		// Include entry point in the command list for proper change detection
 		var allCommands = entryPointCommand is not null
 			? [.. commands, entryPointCommand]
 			: commands;
 
-		var (changedCommands, unchangedCommands) = BuildGlobalOverwriteList(client, allCommands);
-		var globalCommandsCreateList = BuildGlobalCreateList(client, allCommands);
-		var globalCommandsDeleteList = BuildGlobalDeleteList(client, allCommands);
+		var (changedCommands, unchangedCommands) = BuildGlobalOverwriteList(client, allCommands, discord);
+		var globalCommandsCreateList = BuildGlobalCreateList(allCommands, discord);
+		var globalCommandsDeleteList = BuildGlobalDeleteList(allCommands, discord);
 
 		List<DiscordApplicationCommand> resultCommands = [];
 
@@ -410,7 +411,7 @@ internal class RegistrationWorker
 			return (null, null);
 
 		foreach (var cmd in updateList)
-			if (discord!.TryGetFirstValueWhere(d => d?.Name == cmd.Name && d?.Type == cmd.Type, out var command))
+			if (discord.FirstOrDefault(d => d.Name == cmd.Name && d.Type == cmd.Type) is { } command)
 				if (command.IsEqualTo(cmd, client, true))
 				{
 					if (ApplicationCommandsExtension.DebugEnabled)
@@ -433,75 +434,40 @@ internal class RegistrationWorker
 	/// <summary>
 	///     Builds a list of global command ids to be deleted on discords backend.
 	/// </summary>
-	/// <param name="client">The discord client.</param>
-	/// <param name="updateList">The command list.</param>
+	/// <param name="updateList">The desired command list.</param>
+	/// <param name="discord">The current remote command list.</param>
 	/// <returns>A list of command ids.</returns>
-	private static List<ulong>? BuildGlobalDeleteList(DiscordClient client, List<DiscordApplicationCommand>? updateList = null)
-	{
-		if (ApplicationCommandsExtension.GlobalDiscordCommands.Count is 0)
-			return null;
-
-		var discord = ApplicationCommandsExtension.GlobalDiscordCommands;
-
-		List<ulong> invalidCommandIds = [];
-
-		if (discord is null)
-			return null;
-
-		if (updateList is null)
-			invalidCommandIds.AddRange(discord.Select(cmd => cmd.Id));
-		else
-			invalidCommandIds.AddRange(from cmd in discord where updateList.All(ul => ul.Name != cmd.Name || ul.Type != cmd.Type) select cmd.Id);
-
-		return invalidCommandIds;
-	}
+	private static List<ulong> BuildGlobalDeleteList(List<DiscordApplicationCommand> updateList, IReadOnlyList<DiscordApplicationCommand> discord)
+		=> [.. from cmd in discord where updateList.All(ul => ul.Name != cmd.Name || ul.Type != cmd.Type) select cmd.Id];
 
 	/// <summary>
 	///     Builds a list of global commands to be created on discords backend.
 	/// </summary>
-	/// <param name="client">The discord client.</param>
-	/// <param name="updateList">The command list.</param>
+	/// <param name="updateList">The desired command list.</param>
+	/// <param name="discord">The current remote command list.</param>
 	/// <returns>A list of commands.</returns>
-	private static List<DiscordApplicationCommand>? BuildGlobalCreateList(DiscordClient client, List<DiscordApplicationCommand>? updateList = null)
-	{
-		if (updateList is null)
-			return null;
-
-		var discord = ApplicationCommandsExtension.GlobalDiscordCommands;
-
-		List<DiscordApplicationCommand> newCommands = [];
-
-		if (discord is null || discord.Count is 0)
-			return updateList;
-
-		newCommands.AddRange(updateList.Where(cmd => discord.All(d => d.Name != cmd.Name || d.Type != cmd.Type)));
-
-		return newCommands;
-	}
+	private static List<DiscordApplicationCommand> BuildGlobalCreateList(List<DiscordApplicationCommand> updateList, IReadOnlyList<DiscordApplicationCommand> discord)
+		=> [.. updateList.Where(cmd => discord.All(d => d.Name != cmd.Name || d.Type != cmd.Type))];
 
 	/// <summary>
 	///     Builds a list of global commands to be overwritten on discords backend.
 	/// </summary>
 	/// <param name="client">The discord client.</param>
-	/// <param name="updateList">The command list.</param>
+	/// <param name="updateList">The desired command list.</param>
+	/// <param name="discord">The current remote command list.</param>
 	/// <returns>A dictionary of command ids and commands.</returns>
 	private static (
 		Dictionary<ulong, DiscordApplicationCommand>? changedCommands,
 		List<DiscordApplicationCommand>? unchangedCommands
-		) BuildGlobalOverwriteList(DiscordClient client, List<DiscordApplicationCommand>? updateList = null)
+		) BuildGlobalOverwriteList(DiscordClient client, List<DiscordApplicationCommand> updateList, IReadOnlyList<DiscordApplicationCommand> discord)
 	{
-		if (ApplicationCommandsExtension.GlobalDiscordCommands.Count is 0 || updateList is null)
-			return (null, null);
-
-		var discord = ApplicationCommandsExtension.GlobalDiscordCommands;
-
-		if (discord is null)
+		if (discord.Count is 0)
 			return (null, null);
 
 		Dictionary<ulong, DiscordApplicationCommand> changedCommands = [];
 		List<DiscordApplicationCommand> unchangedCommands = [];
 		foreach (var cmd in updateList)
-			if (discord!.TryGetFirstValueWhere(d => d?.Name == cmd.Name && d?.Type == cmd.Type, out var command))
+			if (discord.FirstOrDefault(d => d.Name == cmd.Name && d.Type == cmd.Type) is { } command)
 				if (command.IsEqualTo(cmd, client, false))
 				{
 					if (ApplicationCommandsExtension.DebugEnabled)
