@@ -2225,6 +2225,19 @@ public class DiscordGuild : SnowflakeObject, IEquatable<DiscordGuild>
 		=> this.Discord.ApiClient.GetGuildIntegrationsAsync(this.Id, cancellationToken: cancellationToken);
 
 	/// <summary>
+	///     Gets installed applications and their App Channel eligibility in this guild.
+	/// </summary>
+	/// <param name="channelId">A channel in this guild in which to check permissions instead of checking guild-wide permissions.</param>
+	/// <param name="cancellationToken">A token to cancel the request.</param>
+	/// <remarks>
+	///     Requires <see cref="Permissions.ManageChannels" /> in the guild or specified channel.
+	///     Discord may omit applications the caller cannot see.
+	/// </remarks>
+	[DisCatSharp.Attributes.Experimental]
+	public Task<IReadOnlyList<DiscordGuildEmbeddedApplication>> GetEmbeddedApplicationsAsync(ulong? channelId = null, CancellationToken cancellationToken = default)
+		=> this.Discord.ApiClient.GetGuildEmbeddedApplicationsAsync(this.Id, channelId, cancellationToken);
+
+	/// <summary>
 	///     Attaches an integration from current user to this guild.
 	/// </summary>
 	/// <param name="integration">Integration to attach.</param>

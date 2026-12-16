@@ -298,6 +298,11 @@ public static class Endpoints
 	public const string ASSETS = "/assets";
 
 	/// <summary>
+	///     The guild embedded applications endpoint.
+	/// </summary>
+	public const string EMBEDDED_APPLICATIONS = "/embedded-applications";
+
+	/// <summary>
 	///     The embed endpoint.
 	/// </summary>
 	public const string EMBED = "/embed";

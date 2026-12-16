@@ -5487,6 +5487,37 @@ public sealed class DiscordApiClient
 	}
 
 	/// <summary>
+	///     Gets the installed applications and their App Channel eligibility.
+	/// </summary>
+	/// <param name="guildId">The guild to query.</param>
+	/// <param name="channelId">The channel in which to check permissions, if specified.</param>
+	/// <param name="cancellationToken">A token to cancel the request.</param>
+	internal async Task<IReadOnlyList<DiscordGuildEmbeddedApplication>> GetGuildEmbeddedApplicationsAsync(ulong guildId, ulong? channelId, CancellationToken cancellationToken = default)
+	{
+		var queryParams = new Dictionary<string, string> { ["surface"] = "1" };
+		if (channelId is { } id)
+			queryParams["channel_id"] = id.ToString(CultureInfo.InvariantCulture);
+
+		var route = $"{Endpoints.GUILDS}/:guild_id{Endpoints.EMBEDDED_APPLICATIONS}";
+		var bucket = this.Rest.GetBucket(RestRequestMethod.GET, route, new
+		{
+			guild_id = guildId
+		}, out var path);
+
+		var url = Utilities.GetApiUriFor(path, BuildQueryString(queryParams), this.Discord.Configuration);
+		var response = await this.DoRequestAsync(this.Discord, bucket, url, RestRequestMethod.GET, route, queryParams, cancellationToken: cancellationToken).ConfigureAwait(false);
+		var items = DiscordJson.DeserializeObject<RestGuildEmbeddedApplicationsResponse>(response.Response, this.Discord).Items;
+		foreach (var item in items)
+		{
+			item.Application.Discord = this.Discord;
+			if (item.Application.Bot is { } bot)
+				bot.Discord = this.Discord;
+		}
+
+		return items.AsReadOnly();
+	}
+
+	/// <summary>
 	///     Gets the guild preview async.
 	/// </summary>
 	/// <param name="guildId">The guild_id.</param>

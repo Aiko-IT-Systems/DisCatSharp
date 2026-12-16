@@ -329,6 +329,12 @@ items:
   - uid: DisCatSharp.Entities.DiscordEmbedBuilder.EmbedThumbnail
     name: DiscordEmbedBuilder.EmbedThumbnail
     type: Class
+  - uid: DisCatSharp.Entities.DiscordEmbeddedApplication
+    name: DiscordEmbeddedApplication
+    type: Class
+  - uid: DisCatSharp.Entities.DiscordEmbeddedApplicationContentClassification
+    name: DiscordEmbeddedApplicationContentClassification
+    type: Class
   - uid: DisCatSharp.Entities.DiscordEmbedField
     name: DiscordEmbedField
     type: Class
@@ -403,6 +409,12 @@ items:
     type: Class
   - uid: DisCatSharp.Entities.DiscordGuildDirectoryEntry
     name: DiscordGuildDirectoryEntry
+    type: Class
+  - uid: DisCatSharp.Entities.DiscordGuildEmbeddedApplication
+    name: DiscordGuildEmbeddedApplication
+    type: Class
+  - uid: DisCatSharp.Entities.DiscordGuildEmbeddedApplicationStatus
+    name: DiscordGuildEmbeddedApplicationStatus
     type: Class
   - uid: DisCatSharp.Entities.DiscordGuildEmoji
     name: DiscordGuildEmoji
@@ -1252,6 +1264,9 @@ items:
     type: Enum
   - uid: DisCatSharp.Enums.GatewayDispatchMode
     name: GatewayDispatchMode
+    type: Enum
+  - uid: DisCatSharp.Enums.GuildEmbeddedApplicationUnsupportedReason
+    name: GuildEmbeddedApplicationUnsupportedReason
     type: Enum
   - uid: DisCatSharp.Enums.GuildProfileVisibility
     name: GuildProfileVisibility

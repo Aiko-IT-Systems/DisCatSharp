@@ -103,6 +103,71 @@ public sealed class DiscordLobbyClientTests
 		Assert.Equal("user-token", handler.Token);
 	}
 
+	/// <summary>Checks the App Channel eligibility route, optional permission context, and partial response models.</summary>
+	[Theory]
+	[InlineData(false, "/api/v10/guilds/42/embedded-applications?surface=1")]
+	[InlineData(true, "/api/v10/guilds/42/embedded-applications?surface=1&channel_id=21")]
+	public async Task GuildEmbeddedApplications_RequestsAppChannelEligibility(bool withChannel, string expectedPath)
+	{
+		using var client = new DiscordClient(new DiscordConfiguration { Token = "test-token" });
+		var handler = new RecordingHandler("""
+			{"items":[
+				{"application":{"id":"11","name":"One","description":"Example","summary":"Summary","icon":"icon-hash","cover_image":"cover-hash","flags":2,"flags_new":"9007199254740994","type":1,"primary_sku_id":"13","is_discoverable":false,"is_monetized":true,"is_verified":true,"content_classification":{"developer_age_restricted":false},"connection_entrypoint_url":"https://example.org/connect","deeplink_uri":"example://open","bot":{"id":"12","username":"examplebot"}},"status":{"supported":true}},
+				{"application":{"id":"22","name":"Two","bot":null,"icon":null,"type":null,"flags":2,"flags_new":"unknown"},"status":{"supported":false,"reason":1}},
+				{"application":{"id":"33","name":"Three"},"status":{"supported":false,"reason":2}},
+				{"application":{"id":"44","name":"Four"},"status":{"supported":false,"reason":9}}
+			]}
+			""");
+		InstallHandler(client.ApiClient.Rest, handler);
+
+		var items = withChannel
+			? await new DiscordGuild { Id = 42, Discord = client }.GetEmbeddedApplicationsAsync(channelId: 21)
+			: await client.GetGuildEmbeddedApplicationsAsync(42);
+
+		Assert.Equal(expectedPath, handler.Path);
+		Assert.Equal("Bot", handler.Scheme);
+		Assert.Collection(items,
+			item =>
+			{
+				Assert.Equal(11UL, item.Application.Id);
+				Assert.Equal("One", item.Application.Name);
+				Assert.Equal("Example", item.Application.Description);
+				Assert.Equal("Summary", item.Application.Summary);
+				Assert.Equal("icon-hash", item.Application.IconHash);
+				Assert.Equal("cover-hash", item.Application.CoverImageHash);
+				Assert.Equal((ApplicationFlags)9007199254740994L, item.Application.Flags);
+				Assert.Equal("9007199254740994", item.Application.RawFlagsNew);
+				Assert.True(item.Application.UsesNewFlags);
+				Assert.Equal(1, item.Application.Type);
+				Assert.Equal(13UL, item.Application.PrimarySkuId);
+				Assert.False(item.Application.IsDiscoverable);
+				Assert.True(item.Application.IsMonetized);
+				Assert.True(item.Application.IsVerified);
+				Assert.False(item.Application.ContentClassification!.DeveloperAgeRestricted);
+				Assert.Equal("https://example.org/connect", item.Application.ConnectionEntrypointUrl);
+				Assert.Equal("example://open", item.Application.DeeplinkUri);
+				Assert.Equal(12UL, item.Application.Bot!.Id);
+				Assert.Equal("examplebot", item.Application.Bot.Username);
+				Assert.Same(client, item.Application.Bot.Discord);
+				Assert.True(item.Status.Supported);
+				Assert.Null(item.Status.Reason);
+			},
+			item =>
+			{
+				Assert.Null(item.Application.Bot);
+				Assert.Null(item.Application.IconHash);
+				Assert.Null(item.Application.Type);
+				Assert.Null(item.Application.IsDiscoverable);
+				Assert.Null(item.Application.ContentClassification);
+				Assert.Equal(ApplicationFlags.EmbeddedReleased, item.Application.Flags);
+				Assert.False(item.Application.UsesNewFlags);
+				Assert.False(item.Status.Supported);
+				Assert.Equal(GuildEmbeddedApplicationUnsupportedReason.RequiresBot, item.Status.Reason);
+			},
+			item => Assert.Equal(GuildEmbeddedApplicationUnsupportedReason.SurfaceNotSupported, item.Status.Reason),
+			item => Assert.Equal((GuildEmbeddedApplicationUnsupportedReason)9, item.Status.Reason));
+	}
+
 	/// <summary>Replaces the test client's transport while preserving its configured default headers.</summary>
 	private static void InstallHandler(RestClient rest, HttpMessageHandler handler)
 	{

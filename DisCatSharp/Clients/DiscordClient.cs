@@ -1260,6 +1260,20 @@ public sealed partial class DiscordClient : BaseDiscordClient
 	}
 
 	/// <summary>
+	///     Gets installed applications and their App Channel eligibility in a guild.
+	/// </summary>
+	/// <param name="guildId">The guild to query.</param>
+	/// <param name="channelId">A channel in the guild in which to check permissions instead of checking guild-wide permissions.</param>
+	/// <param name="cancellationToken">A token to cancel the request.</param>
+	/// <remarks>
+	///     Requires <see cref="Permissions.ManageChannels" /> in the guild or specified channel.
+	///     Discord may omit applications the caller cannot see.
+	/// </remarks>
+	[DisCatSharp.Attributes.Experimental]
+	public Task<IReadOnlyList<DiscordGuildEmbeddedApplication>> GetGuildEmbeddedApplicationsAsync(ulong guildId, ulong? channelId = null, CancellationToken cancellationToken = default)
+		=> this.ApiClient.GetGuildEmbeddedApplicationsAsync(guildId, channelId, cancellationToken);
+
+	/// <summary>
 	///     Tries to get a guild.
 	///     <para>Setting <paramref name="withCounts" /> to true will make a REST request.</para>
 	/// </summary>
