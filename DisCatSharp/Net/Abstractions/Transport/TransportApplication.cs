@@ -398,8 +398,11 @@ internal sealed class TransportApplication : ObservableApiObject
 	/// <remarks>
 	///     Known values (not officially documented by Discord yet):
 	///     <list type="bullet">
-	///         <item><description><c>1</c>: Default embedded activity surface (voice channels, DMs, group DMs, and text channels).</description></item>
-	///         <item><description><c>2</c>: App channel.</description></item>
+	///         <item><description><c>0</c>: Default embedded activity surface (voice channels, DMs, group DMs, and text channels).</description></item>
+	///         <item><description><c>1</c>: App channel.</description></item>
+	///         <item><description><c>2</c>: Voice Channel (pinning).</description></item>
+	///         <item><description><c>3</c>: Unknown.</description></item>
+	///         <item><description><c>4</c>: Game Overlay.</description></item>
 	///     </list>
 	///     Unknown values are preserved as-is.
 	/// </remarks>
