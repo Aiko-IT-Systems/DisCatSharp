@@ -1,5 +1,7 @@
 DisCatSharp Release Notes
 
+	- Added an experimental guild lookup for App Channel eligibility, including Discord's reason when an app is unsupported.
+	- Corrected the documented values for embedded application surfaces.
 	- Fixed Discord client disposal skipping registered extensions.
 	- Added AVIF detection and opt-in CDN formats for avatars, banners, guild images, custom emoji, and other supported assets.
 	- Exposed the application's bot user separately from its icon and Rich Presence invite cover, and corrected the CDN host for GIF stickers.
