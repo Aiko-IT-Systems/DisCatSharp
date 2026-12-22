@@ -22,6 +22,11 @@ namespace DisCatSharp.Net.Serialization;
 public static class DiscordJson
 {
 	/// <summary>
+	///     Reuses type contracts without sharing the per-call serializer or its client-specific error handler.
+	/// </summary>
+	private static readonly DisCatSharpContractResolver s_deserializationResolver = new();
+
+	/// <summary>
 	///     Gets the serializer.
 	/// </summary>
 	private static readonly JsonSerializer s_serializer = JsonSerializer.CreateDefault(new()
@@ -156,7 +161,7 @@ public static class DiscordJson
 
 		var obj = JsonConvert.DeserializeObject<T>(json, new JsonSerializerSettings
 		{
-			ContractResolver = new DisCatSharpContractResolver(),
+			ContractResolver = s_deserializationResolver,
 			Error = (s, e) => DiscordJsonErrorHandler(s, e, discord)
 		})!;
 
@@ -246,7 +251,7 @@ public static class DiscordJson
 
 		var obj = JsonConvert.DeserializeObject<Dictionary<TKey, TValue>>(json, new JsonSerializerSettings
 		{
-			ContractResolver = new DisCatSharpContractResolver(),
+			ContractResolver = s_deserializationResolver,
 			Error = (s, e) => DiscordJsonErrorHandler(s, e, discord)
 		})!;
 
@@ -265,7 +270,7 @@ public static class DiscordJson
 
 		var obj = JsonConvert.DeserializeObject<T>(json, new JsonSerializerSettings
 		{
-			ContractResolver = new DisCatSharpContractResolver(),
+			ContractResolver = s_deserializationResolver,
 			Error = (s, e) => DiscordJsonErrorHandler(s, e, discord)
 		})!;
 
