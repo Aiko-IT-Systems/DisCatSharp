@@ -70,6 +70,9 @@ items:
   - uid: DisCatSharp.MediaTool
     name: MediaTool
     type: Class
+  - uid: DisCatSharp.MockEndpointsConfiguration
+    name: MockEndpointsConfiguration
+    type: Class
   - uid: DisCatSharp.RestAdvancedConfiguration
     name: RestAdvancedConfiguration
     type: Class

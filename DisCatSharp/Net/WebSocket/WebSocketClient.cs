@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Net;
+using System.Net.Http;
 using System.Net.WebSockets;
 using System.Threading;
 using System.Threading.Tasks;
@@ -28,6 +29,15 @@ public class WebSocketClient : IWebSocketClient
 	///     The incoming chunk size.
 	/// </summary>
 	private const int INCOMING_CHUNK_SIZE = 32768; // 32 KiB
+
+	/// <summary>
+	///     Keeps native mock Gateway handshakes local by disabling redirects and proxies.
+	/// </summary>
+	private static readonly HttpMessageInvoker s_mockTransport = new(new SocketsHttpHandler
+	{
+		AllowAutoRedirect = false,
+		UseProxy = false
+	});
 
 	/// <summary>
 	///     Gets the default headers.
@@ -138,7 +148,8 @@ public class WebSocketClient : IWebSocketClient
 	/// <summary>Connects the native transport with a caller-provided handshake deadline.</summary>
 	/// <param name="uri">The remote WebSocket endpoint.</param>
 	/// <param name="cancellationToken">Cancels the connection attempt.</param>
-	internal async Task ConnectAsync(Uri uri, CancellationToken cancellationToken)
+	/// <param name="mock">Whether to use the loopback transport without redirects or proxies.</param>
+	internal async Task ConnectAsync(Uri uri, CancellationToken cancellationToken, bool mock = false)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
 
@@ -176,7 +187,10 @@ public class WebSocketClient : IWebSocketClient
 			this._isClientClose = false;
 			this._isDisposed = false;
 			using var connect = cancellationToken.CanBeCanceled ? CancellationTokenSource.CreateLinkedTokenSource(this._socketToken, cancellationToken) : null;
-			await this._ws.ConnectAsync(uri, connect?.Token ?? this._socketToken).ConfigureAwait(false);
+			if (mock)
+				await this._ws.ConnectAsync(uri, s_mockTransport, connect?.Token ?? this._socketToken).ConfigureAwait(false);
+			else
+				await this._ws.ConnectAsync(uri, connect?.Token ?? this._socketToken).ConfigureAwait(false);
 			this._receiverTask = Task.Run(this.ReceiverLoopAsync, this._receiverToken);
 		}
 		finally

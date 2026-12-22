@@ -439,3 +439,22 @@ Enable the `DisCatSharp.Analyzer` package to see warnings in your IDE. The code 
 
 > [!TIP]
 > Use the batch fix on object initializers to migrate all flat properties in one click. The analyzer groups them by section automatically.
+
+## Local REST and Gateway benchmarks
+
+Set `MockEndpoints` to run a real client against a loopback mock. Leave it unset for normal Discord connections.
+
+```cs
+var configuration = new DiscordConfiguration
+{
+	MockEndpoints = new()
+	{
+		RestBaseUri = new("http://127.0.0.1:8080"),
+		// GatewayUri = new("ws://127.0.0.1:8081/gateway") // optional
+	}
+};
+```
+
+Set `RestBaseUri` to the mock’s API prefix, such as `http://127.0.0.1:8080/api/v10`, if it serves versioned routes. DisCatSharp still calls `GET /gateway/bot` for shard and session limits. With no explicit `GatewayUri`, both discovery and READY must provide loopback WebSocket URLs. An explicit `GatewayUri` pins both connections to that endpoint.
+
+The client uses a synthetic token, bypasses the configured proxy, and skips version checks. The built-in transports do not follow redirects in mock mode. A custom WebSocket factory is responsible for respecting the supplied URI. This setting covers bot REST and the main Gateway, not CDN media, voice, or other clients. Match the mock’s Gateway compression and use the same cache and dispatch settings when comparing runs.

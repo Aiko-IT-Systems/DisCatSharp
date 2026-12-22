@@ -478,7 +478,7 @@ public sealed partial class DiscordShardedClient : IDisposable, IAsyncDisposable
 		if (this.GatewayInfo != null)
 		{
 			client.GatewayInfo = this.GatewayInfo;
-			client.GatewayUri = new(client.GatewayInfo.Url);
+			client.GatewayUri = client.Configuration.MockEndpoints?.ResolveGatewayUri(this.GatewayInfo.Url) ?? new(this.GatewayInfo.Url);
 		}
 
 		if (this.CurrentUser != null)

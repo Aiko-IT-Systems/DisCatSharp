@@ -492,7 +492,7 @@ public sealed partial class DiscordClient : BaseDiscordClient
 			this.Logger.LogInformation(LoggerEvents.Startup, "Library {LibraryName}, Version {LibraryVersion}, Commit {CommitHash}", this.BotLibrary, version, commit);
 		}
 
-		if (!this.Configuration.Diagnostics.UpdateChecks.Disabled)
+		if (this.Configuration.MockEndpoints is null && !this.Configuration.Diagnostics.UpdateChecks.Disabled)
 		{
 			this.Logger.LogInformation("Checking versions..");
 			await Utilities.CheckVersionAsync(this, true, this.IsShard, githubToken: this.Configuration.Diagnostics.UpdateChecks.GitHubToken, includePrerelease: this.Configuration.Diagnostics.UpdateChecks.IncludePrerelease, checkMode: this.Configuration.Diagnostics.UpdateChecks.Mode);

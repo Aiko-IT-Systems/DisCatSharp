@@ -58,6 +58,11 @@ public abstract class BaseDiscordClient : IDisposable, IAsyncDisposable
 	protected BaseDiscordClient(DiscordConfiguration config)
 	{
 		this.Configuration = new(config);
+		if (this.Configuration.MockEndpoints is { } mock)
+		{
+			mock.Validate();
+			this.Configuration.Proxy = null;
+		}
 		this.ServiceProvider = config.ServiceProvider;
 		if (this.Configuration.Telemetry.CustomSentryDsn != null)
 			SentryDsn = this.Configuration.Telemetry.CustomSentryDsn;

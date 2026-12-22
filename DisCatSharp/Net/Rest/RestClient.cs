@@ -86,6 +86,7 @@ internal sealed class RestClient : IDisposable, IRestDiagnostics
 		var httphandler = new HttpClientHandler
 		{
 			UseCookies = false,
+			AllowAutoRedirect = configuration.MockEndpoints is null,
 			AutomaticDecompression = DecompressionMethods.Deflate | DecompressionMethods.GZip,
 			UseProxy = configuration.Proxy != null,
 			Proxy = configuration.Proxy
@@ -336,6 +337,11 @@ internal sealed class RestClient : IDisposable, IRestDiagnostics
 				this._logger.Log(LogLevel.Trace, LoggerEvents.RestTx, "Rest Request Content:\n{Content}", await httpReq.Content.ReadAsStringAsync(cancellationToken));
 
 			ObjectDisposedException.ThrowIf(this._disposed, this);
+
+			if (this._discord?.Configuration.MockEndpoints is { } mock
+				&& httpReq.RequestUri is { IsAbsoluteUri: true } uri
+				&& uri.GetLeftPart(UriPartial.Authority) != mock.RestBaseUri.GetLeftPart(UriPartial.Authority))
+				throw new InvalidOperationException("Mock REST cannot send requests outside the configured origin.");
 
 			httpRes = await this.HttpClient.SendAsync(httpReq, HttpCompletionOption.ResponseContentRead, cancellationToken).ConfigureAwait(false);
 

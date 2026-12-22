@@ -39,7 +39,7 @@ public sealed class DiscordConfiguration
 	/// <param name="other">Client configuration to clone.</param>
 	public DiscordConfiguration(DiscordConfiguration other)
 	{
-		this.Token = other.Token;
+		this.Token = other.MockEndpoints is not null ? "token" : other.Token;
 		this.TokenType = other.TokenType;
 		this.ServiceProvider = other.ServiceProvider;
 		this.Intents = other.Intents;
@@ -49,6 +49,7 @@ public sealed class DiscordConfiguration
 #pragma warning restore DCS0002
 		this.EnableBadDomainCheckerSupport = other.EnableBadDomainCheckerSupport;
 		this.Proxy = other.Proxy;
+		this.MockEndpoints = other.MockEndpoints;
 		this.EnableLibraryDeveloperMode = other.EnableLibraryDeveloperMode;
 		this.Api = new(other.Api ?? new());
 		this.Gateway = new(other.Gateway ?? new());
@@ -141,6 +142,12 @@ public sealed class DiscordConfiguration
 	///     <para>API protocol settings (version, channel, locale, timezone).</para>
 	/// </summary>
 	public ApiConfiguration Api { get; set; } = new();
+
+	/// <summary>
+	///     Opts in to loopback REST and Gateway endpoints for local testing.
+	///     When null, the client uses the normal Discord endpoints.
+	/// </summary>
+	public MockEndpointsConfiguration? MockEndpoints { get; init; }
 
 	/// <summary>
 	///     <para>Gateway connection settings (sharding, reconnection, compression, factories).</para>

@@ -177,10 +177,15 @@ public sealed partial class DiscordClient
 	internal async Task InternalConnectAsync()
 	{
 		SocketLock? socketLock = null;
+		var mock = this.Configuration.MockEndpoints;
 		try
 		{
 			if (this.GatewayInfo is null)
 				await this.InternalUpdateGatewayAsync().ConfigureAwait(false);
+
+			if (mock is not null)
+				this.GatewayUri = mock.ResolveGatewayUri(string.IsNullOrEmpty(this._sessionId) ? this.GatewayInfo.Url : this._resumeGatewayUrl);
+
 			await this.InitializeAsync().ConfigureAwait(false);
 
 			socketLock = this.GetSocketLock();
@@ -271,7 +276,10 @@ public sealed partial class DiscordClient
 		this.Logger.LogDebug(LoggerEvents.Startup, "Connecting to {gw}", this.GatewayUri.AbsoluteUri);
 
 		this._identified = false;
-		await this.WebSocketClient.ConnectAsync(this.GatewayUri).ConfigureAwait(false);
+		if (mock is not null && this.WebSocketClient is WebSocketClient transport)
+			await transport.ConnectAsync(this.GatewayUri, CancellationToken.None, mock: true).ConfigureAwait(false);
+		else
+			await this.WebSocketClient.ConnectAsync(this.GatewayUri).ConfigureAwait(false);
 		return;
 
 		async Task SocketOnConnect(IWebSocketClient sender, SocketEventArgs e)
@@ -992,7 +1000,9 @@ public sealed partial class DiscordClient
 	{
 		var sessionId = capturedSessionId ?? this._sessionId;
 		ArgumentNullException.ThrowIfNull(sessionId);
-		ArgumentNullException.ThrowIfNull(this._resumeGatewayUrl);
+		var mock = this.Configuration.MockEndpoints;
+		if (mock is null)
+			ArgumentNullException.ThrowIfNull(this._resumeGatewayUrl);
 
 		var resume = new GatewayResume
 		{
@@ -1006,7 +1016,7 @@ public sealed partial class DiscordClient
 			Data = resume
 		};
 		var resumestr = JsonConvert.SerializeObject(resumePayload);
-		this.GatewayUri = new(this._resumeGatewayUrl);
+		this.GatewayUri = mock?.ResolveGatewayUri(this._resumeGatewayUrl) ?? new(this._resumeGatewayUrl!);
 		this.Logger.LogDebug(LoggerEvents.ConnectionClose, "Request to resume via {gw}", this.GatewayUri.AbsoluteUri);
 		await this.WsSendAsync(resumestr).ConfigureAwait(false);
 	}
@@ -1018,7 +1028,7 @@ public sealed partial class DiscordClient
 	{
 		var info = await this.GetGatewayInfoAsync().ConfigureAwait(false);
 		this.GatewayInfo = info;
-		this.GatewayUri = new(info.Url);
+		this.GatewayUri = this.Configuration.MockEndpoints?.ResolveGatewayUri(info.Url) ?? new(info.Url);
 	}
 
 	/// <summary>

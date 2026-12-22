@@ -1,5 +1,6 @@
 DisCatSharp Release Notes
 
+	- Added opt-in loopback REST and Gateway endpoints for benchmarks and integration tests.
 	- Added an experimental guild lookup for App Channel eligibility, including Discord's reason when an app is unsupported.
 	- Corrected the documented values for embedded application surfaces.
 	- Fixed Discord client disposal skipping registered extensions.

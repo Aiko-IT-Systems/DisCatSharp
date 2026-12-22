@@ -234,7 +234,11 @@ public static class Utilities
 	/// <param name="config">The config</param>
 	/// <returns>A string.</returns>
 	internal static string GetApiBaseUri(DiscordConfiguration? config = null)
-		=> (config?.Api.Channel ?? ApiChannel.Stable) switch
+	{
+		if (config?.MockEndpoints is { } mock)
+			return mock.RestBaseUri.AbsoluteUri.TrimEnd('/');
+
+		return (config?.Api.Channel ?? ApiChannel.Stable) switch
 		{
 			ApiChannel.Stable => Endpoints.BASE_URI,
 			ApiChannel.Canary => Endpoints.CANARY_URI,
@@ -242,6 +246,7 @@ public static class Utilities
 			ApiChannel.Staging => Endpoints.STAGING_URI,
 			_ => Endpoints.BASE_URI
 		} + (config?.Api.Version ?? "10");
+	}
 
 	/// <summary>
 	///     Gets the api uri for a given <paramref name="path"/>.
