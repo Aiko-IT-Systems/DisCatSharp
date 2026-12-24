@@ -357,7 +357,7 @@ public sealed class DiscordApplication : DiscordMessageApplication, IEquatable<D
 	///     Gets the application type.
 	///     Mostly null.
 	/// </summary>
-	public string Type { get; internal set; }
+	public ApplicationType? Type { get; internal set; }
 
 	/// <summary>
 	///     Gets the approximate guild count
@@ -482,7 +482,7 @@ public sealed class DiscordApplication : DiscordMessageApplication, IEquatable<D
 	/// <summary>
 	///     Gets the internal guild restriction level.
 	/// </summary>
-	public int InternalGuildRestriction { get; internal set; }
+	public InternalGuildRestriction InternalGuildRestriction { get; internal set; }
 
 	/// <summary>
 	///     Gets the maximum participants for the application's embedded activity.

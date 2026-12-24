@@ -99,10 +99,10 @@ internal sealed class TransportApplication : ObservableApiObject
 	public bool IsHook { get; set; }
 
 	/// <summary>
-	///     Gets or sets a value indicating whether the bot requires code grant.
+	///     Gets the application type.
 	/// </summary>
 	[JsonProperty("type", NullValueHandling = NullValueHandling.Ignore)]
-	public string Type { get; set; }
+	public ApplicationType? Type { get; set; }
 
 	/// <summary>
 	///     Gets or sets the rpc origins.
@@ -330,7 +330,7 @@ internal sealed class TransportApplication : ObservableApiObject
 	///     Gets or sets the internal guild restriction level.
 	/// </summary>
 	[JsonProperty("internal_guild_restriction", NullValueHandling = NullValueHandling.Ignore)]
-	public int InternalGuildRestriction { get; set; }
+	public InternalGuildRestriction InternalGuildRestriction { get; set; }
 
 	/// <summary>
 	///     Gets or sets the maximum participants for the embedded activity.
