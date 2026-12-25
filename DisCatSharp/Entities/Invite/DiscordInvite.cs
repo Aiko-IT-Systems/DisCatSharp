@@ -75,6 +75,12 @@ public class DiscordInvite : SnowflakeObject
 	public TargetType? TargetType { get; internal set; }
 
 	/// <summary>
+	///     Gets the raw target user type of this invite, as sent by Discord.
+	/// </summary>
+	[JsonProperty("target_user_type", NullValueHandling = NullValueHandling.Ignore)]
+	public int? TargetUserType { get; internal set; }
+
+	/// <summary>
 	///     Gets the type of this invite.
 	/// </summary>
 	[JsonProperty("type", NullValueHandling = NullValueHandling.Ignore)]

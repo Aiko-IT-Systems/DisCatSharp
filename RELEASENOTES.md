@@ -1,5 +1,6 @@
 DisCatSharp Release Notes
 
+	- Added `DiscordInvite.TargetUserType` for Discord's `target_user_type` invite field.
 	- Reused JSON type contracts across API responses instead of rebuilding them for each response.
 	- Added opt-in loopback REST and Gateway endpoints for benchmarks and integration tests.
 	- Added an experimental guild lookup for App Channel eligibility, including Discord's reason when an app is unsupported.
