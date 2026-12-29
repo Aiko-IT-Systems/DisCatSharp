@@ -20,67 +20,22 @@ public static class AudioHelper
 	/// <returns>The duration in seconds.</returns>
 	public static (Stream Stream, float DurationSeconds) GetOpusAudioDurationInSeconds(this Stream opusStream)
 	{
-		opusStream.Seek(0, SeekOrigin.Begin);
-
-		float totalSeconds = 0;
-
-		using var decoder = OpusCodecFactory.CreateDecoder(48000, 1);
-		var oggIn = new OpusOggReadStream(decoder, opusStream);
-
-		while (oggIn.HasNextPacket)
-		{
-			var packet = oggIn.DecodeNextPacket();
-			if (packet != null)
-				totalSeconds += packet.Length / (48000f * 1);
-		}
-
-		opusStream.Seek(0, SeekOrigin.Begin);
-
-		return totalSeconds > 1200
-			? throw new InvalidOperationException("Voice message duration exceeds the maximum allowed length of 20 minutes.")
-			: (opusStream, totalSeconds);
+		var (_, duration) = GetOpusAudioMetrics(opusStream);
+		ValidateVoiceMessageDuration(duration);
+		return (opusStream, duration);
 	}
 
 	/// <summary>
-	///     Generates the waveform data.
+	///     Generates normalized, time-ordered waveform amplitudes.
 	/// </summary>
 	/// <param name="opusStream">The audio stream.</param>
-	/// <param name="maxWaveformSize">The maximal waveform size.</param>
+	/// <param name="maxWaveformSize">The positive number of amplitude bytes to generate.</param>
 	/// <returns>The waveform as a byte array.</returns>
 	public static (Stream Stream, byte[] Waveform) GenerateWaveformBytes(this Stream opusStream, int maxWaveformSize = 200)
 	{
-		opusStream.Seek(0, SeekOrigin.Begin);
-
-		using var decoder = OpusCodecFactory.CreateDecoder(48000, 1);
-		var oggIn = new OpusOggReadStream(decoder, opusStream);
-
-		var waveformBytes = new byte[maxWaveformSize];
-		var samples = new float[maxWaveformSize];
-		var totalSamples = 0;
-
-		while (oggIn.HasNextPacket)
-		{
-			var packet = oggIn.DecodeNextPacket();
-			if (packet == null)
-				continue;
-
-			foreach (var t in packet)
-			{
-				var absValue = t is short.MinValue
-					? short.MaxValue
-					: Math.Abs(t);
-
-				samples[totalSamples % maxWaveformSize] += absValue;
-				totalSamples++;
-			}
-		}
-
-		for (var i = 0; i < maxWaveformSize; i++)
-			waveformBytes[i] = (byte)(samples[i] / totalSamples * 255);
-
-		opusStream.Seek(0, SeekOrigin.Begin);
-
-		return (opusStream, waveformBytes);
+		ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxWaveformSize);
+		var (sampleCount, _) = GetOpusAudioMetrics(opusStream);
+		return (opusStream, GenerateWaveformBytes(opusStream, sampleCount, maxWaveformSize));
 	}
 
 	/// <summary>
@@ -90,10 +45,99 @@ public static class AudioHelper
 	/// <returns>The generated data.</returns>
 	public static (float DurationSeconds, byte[] Waveform) GetDurationAndWaveformBytes(this Stream opusStream)
 	{
-		var (durationStream, duration) = GetOpusAudioDurationInSeconds(opusStream);
-		var (_, waveform) = GenerateWaveformBytes(durationStream);
+		var (sampleCount, duration) = GetOpusAudioMetrics(opusStream);
+		ValidateVoiceMessageDuration(duration);
+		return (duration, GenerateWaveformBytes(opusStream, sampleCount, 200));
+	}
 
-		return (duration, waveform);
+	/// <summary>
+	///     Counts decoded mono PCM samples and accumulates the duration in seconds.
+	/// </summary>
+	/// <param name="opusStream">The seekable Ogg/Opus stream to decode and rewind.</param>
+	/// <returns>The decoded sample count and duration.</returns>
+	private static (long SampleCount, float DurationSeconds) GetOpusAudioMetrics(Stream opusStream)
+	{
+		opusStream.Seek(0, SeekOrigin.Begin);
+		long sampleCount = 0;
+		float totalSeconds = 0;
+		using var decoder = OpusCodecFactory.CreateDecoder(48000, 1);
+		var oggIn = new OpusOggReadStream(decoder, opusStream);
+
+		while (oggIn.HasNextPacket)
+		{
+			var packet = oggIn.DecodeNextPacket();
+			if (packet is null)
+				continue;
+
+			sampleCount += packet.Length;
+			totalSeconds += packet.Length / 48000f;
+		}
+
+		opusStream.Seek(0, SeekOrigin.Begin);
+		return (sampleCount, totalSeconds);
+	}
+
+	/// <summary>
+	///     Checks the decoded duration against the voice message ceiling.
+	/// </summary>
+	/// <param name="duration">The decoded duration in seconds.</param>
+	private static void ValidateVoiceMessageDuration(float duration)
+	{
+		if (duration > 1200)
+			throw new InvalidOperationException("Voice message duration exceeds the maximum allowed length of 20 minutes.");
+	}
+
+	/// <summary>
+	///     Measures RMS amplitude in adjacent time windows and scales it relative to the loudest window.
+	/// </summary>
+	/// <param name="opusStream">The seekable Ogg/Opus stream to decode and rewind.</param>
+	/// <param name="sampleCount">The decoded mono sample count from the first pass.</param>
+	/// <param name="waveformSize">The number of time windows to encode.</param>
+	/// <returns>One unsigned amplitude byte per window, in playback order.</returns>
+	private static byte[] GenerateWaveformBytes(Stream opusStream, long sampleCount, int waveformSize)
+	{
+		var waveform = new byte[waveformSize];
+		if (sampleCount is 0)
+			return waveform;
+
+		opusStream.Seek(0, SeekOrigin.Begin);
+		using var decoder = OpusCodecFactory.CreateDecoder(48000, 1);
+		var oggIn = new OpusOggReadStream(decoder, opusStream);
+		var energy = new double[waveformSize];
+		var counts = new long[waveformSize];
+		long position = 0;
+
+		while (oggIn.HasNextPacket)
+		{
+			var packet = oggIn.DecodeNextPacket();
+			if (packet is null)
+				continue;
+
+			foreach (var sample in packet)
+			{
+				var bucket = (int)(position * waveformSize / sampleCount);
+				energy[bucket] += (double)sample * sample;
+				counts[bucket]++;
+				position++;
+			}
+		}
+
+		var peak = 0d;
+		for (var i = 0; i < waveformSize; i++)
+		{
+			if (counts[i] is 0)
+				continue;
+
+			energy[i] = Math.Sqrt(energy[i] / counts[i]);
+			peak = Math.Max(peak, energy[i]);
+		}
+
+		if (peak > 0)
+			for (var i = 0; i < waveformSize; i++)
+				waveform[i] = (byte)Math.Round(energy[i] / peak * byte.MaxValue);
+
+		opusStream.Seek(0, SeekOrigin.Begin);
+		return waveform;
 	}
 
 	/// <summary>
